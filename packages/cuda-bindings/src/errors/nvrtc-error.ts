@@ -6,8 +6,9 @@ import { NVRTC_RESULT, type NvrtcResultName } from './nvrtc-result.js';
  * An NVRTC call returned an `nvrtcResult` other than `NVRTC_SUCCESS`.
  *
  * `code` is the numeric `nvrtcResult`, unchanged, and `resultName` its enumerator
- * name (`undefined` for a code newer than the table). A failed compile with a log
- * becomes a core `CompileError` in the backend (WBS 3.3), with this error as `cause`.
+ * name (`undefined` for a code newer than the table). A failed `nvrtcCompileProgram`
+ * becomes a core `CompileError` carrying the program log, with this error as `cause`
+ * (`NvrtcCompiler`, WBS 3.3).
  */
 export class NvrtcError extends GpuError {
   /** The numeric `nvrtcResult`. */
