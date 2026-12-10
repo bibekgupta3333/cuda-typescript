@@ -61,7 +61,7 @@ To switch Node automatically when you `cd` in, add `eval "$(fnm env --use-on-cd)
 
 ```
 packages/     publishable packages (see docs/architecture/overview.md)
-examples/     runnable examples (workspace packages, private)
+examples/     runnable examples, each a private workspace package and Vitest project (vector-add)
 docs/         all project documentation (index: docs/README.md)
 agents/       agent roles and workflows (see AGENTS.md)
 scripts/      repository scripts, each a private workspace package run by Node directly (check-links, test-packaging)

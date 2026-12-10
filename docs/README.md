@@ -35,7 +35,7 @@ Every document in the project is listed here. If you add a document, link it her
 - [`AGENTS.md`](../AGENTS.md): entry point for coding agents; [`agents/`](../agents/README.md) holds roles and workflows
 - [`MEMORY.md`](../MEMORY.md): lasting decisions, constraints and gotchas
 - [`CHANGELOG.md`](../CHANGELOG.md): repository-level changes (package changelogs come from changesets)
-- Package READMEs: `packages/*/README.md`; repository scripts: [`scripts/check-links`](../scripts/check-links/README.md)
+- Package READMEs: `packages/*/README.md`; repository scripts: [`scripts/check-links`](../scripts/check-links/README.md); examples: [`examples/vector-add`](../examples/vector-add/README.md)
 
 ## Maintenance rules
 
