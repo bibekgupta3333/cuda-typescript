@@ -21,7 +21,7 @@ The HTML coverage report is written to `coverage/index.html`.
 
 ## Packaging tests
 
-`pnpm test:packaging` (WBS 10.11, script `scripts/test-packaging.ts`) checks
+`pnpm test:packaging` (WBS 10.11, [`scripts/test-packaging`](../../scripts/test-packaging/README.md)) checks
 what `pnpm publish` would upload. It builds, then for every package in
 `packages/` that is not `private`:
 
