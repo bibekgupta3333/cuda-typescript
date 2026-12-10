@@ -1,0 +1,8 @@
+# Check out text files with LF on every OS (Windows runners default to CRLF,
+# which Prettier's endOfLine "lf" rejects).
+* text=auto eol=lf
+
+# Native and binary artifacts
+*.node binary
+*.metallib binary
+*.png binary
