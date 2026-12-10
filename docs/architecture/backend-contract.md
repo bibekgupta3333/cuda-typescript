@@ -9,7 +9,8 @@ The draft subset that vectorAdd needs (WBS W1) is in `packages/core/src`
 (`contracts/`, `launch/`, `lifecycle/`), marked `@experimental`. It leaves out
 `Device.info`, `state`, `capabilities`, `reset()`, `Stream.record()` and
 `GpuEvent` until 2.1 and 2.10. [Draft decisions](#draft-decisions-wbs-w1) lists
-where it refines the sketch below.
+where it refines the sketch below, and [walking-skeleton lessons](#walking-skeleton-lessons-wbs-w3)
+lists what running vectorAdd through it on Metal taught, for 2.1 to settle.
 
 ## Contract types (sketch)
 
@@ -160,6 +161,63 @@ backends; 2.1 confirms or revises them with the W2/W3 and S1 lessons.
   was rejected: one backend would then have two names that can disagree with
   `CUDA_TS_BACKEND`.
 
+## Walking-skeleton lessons (WBS W3)
+
+[`examples/vector-add`](../../examples/vector-add/README.md) runs vectorAdd on 1M
+elements through the draft on Metal (W2). Writing it showed where the draft is
+underspecified. Each item is an open question for 2.1, which confirms or revises
+it and updates both backends and the shared suite.
+
+- **Copies are not ordered against launches.** `Buffer.write` without a `stream`
+  is a host operation: on Metal it is a chunked `memcpy` that yields between 1 MiB
+  chunks, and `launch` does not wait for it. A launch enqueued before the write
+  resolves reads partly written data: on the M4 Pro, with a warm GPU and a
+  256 MiB buffer, only 0.6% to 6.6% of the elements saw the new values (3 runs,
+  2026-12-10). The example awaits every write first. CUDA's stream-ordered copies (3.8) would order them only when both use
+  the same stream. 2.1 should make a launch wait for pending writes to its buffer
+  arguments, the mirror of the next item, or document "await writes before
+  launching"; the shared suite then tests whichever it picks.
+- **Reads are ordered after launches.** On Metal, `Buffer.read` waits for every
+  submitted launch that uses the buffer, so `synchronize()` is not needed for
+  correct data. CUDA must give the same guarantee (3.8), and the shared suite
+  should test a read right after a launch with no `synchronize()`.
+- **Launch failures surface only through `synchronize()`.** A read that waits for
+  a failed launch resolves with whatever the buffer holds; the failure is
+  reported by the next `synchronize()`. The example therefore synchronizes before
+  it reads. 2.1 decides whether a read should reject when a launch that wrote the
+  buffer failed (with the error, or with a pointer to `synchronize()`).
+- **`grid` counts blocks, not threads.** Both backends map it that way
+  (`dispatchThreadgroups`, `cuLaunchKernel`), so the caller writes
+  `Math.ceil(n / block)` and every kernel needs an `i < n` bound check. A
+  `gridFor(elements, block)` helper in `launch/` would remove the repeated
+  arithmetic; the bound check stays in the kernel.
+- **Arguments bind by position.** The `i`-th `KernelArg` is MSL `[[buffer(i)]]`,
+  scalars included (`setBytes` takes a slot like a buffer does), and the `i`-th
+  CUDA kernel parameter. One argument list then serves both dialects of a
+  `Program` (5.3), as long as the sources keep the same parameter order.
+- **A device can't be named through the contract.** `MetalDevice.name` exists, but
+  `Device` has no name, so the example can only report `Backend.name`. This
+  confirms `Device.info` in 2.1.
+- **Device ownership is unclear.** `Device` is a `NativeResource`, so a device
+  that is garbage-collected with its backend, undisposed, raises a
+  `GPU_RESOURCE_LEAKED` warning. But `devices()` is cached and `device(n)`
+  returns the same object every time, so disposing it breaks every later
+  `device(n)` call on that backend. The example disposes the device only when
+  `main()` created the backend itself. 2.1 should give devices one owner: either
+  the backend (`Backend.dispose()` disposes its devices, and the leak warning
+  names the backend) or the caller (`device(n)` returns a new reference each
+  time). A process that never disposes a device still exits: the Metal
+  completion channel is ref'd only while a wait is pending.
+- **No separate availability check is needed.** `backend.device(0)` on an
+  unavailable backend throws `BackendUnavailableError` with the same reason
+  `isAvailable()` gives, so `main()` just calls it; the smoke test calls
+  `isAvailable()` only to skip with the reason.
+- **`using` covers every resource.** Kernels, streams and buffers release on both
+  the success and the error path through `Symbol.dispose`, and disposing them
+  right after the awaited read is safe. A function that declares a buffer with
+  `using` must `return await buffer.read(...)`: a bare `return` disposes the
+  buffer before the read runs, and the read rejects with `DisposedError`.
+
 ## Backend selection (WBS 2.5)
 
 `BackendRegistry` (`packages/core/src/registry/`) holds the registered backends
@@ -237,9 +295,9 @@ throws `DisposedError`, before anything is enqueued.
   `f32` values round to the nearest `f32`, like `Float32Array`; `NaN` and
   infinities pass through.
 
-No backend implements `Stream.launch` yet (W2 for Metal, WBS 3.x for CUDA);
-both call these helpers when they do, and the shared suite (2.6) covers them
-through its launch-validation item below.
+The Metal backend calls these helpers in `Stream.launch` (W2); CUDA will when it
+implements launches (WBS 3.x). The shared suite (2.6) covers them through its
+launch-validation item below.
 
 ## Capabilities (initial list)
 
