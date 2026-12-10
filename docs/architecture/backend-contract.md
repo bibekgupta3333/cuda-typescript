@@ -1,8 +1,9 @@
 # Backend contract
 
-Status: proposed. This is the design target for WBS 2.1. The TypeScript in
-`packages/core` becomes the source of truth once it exists; then keep this page
-in sync with it.
+Status: proposed. This is the design target. The Metal walking skeleton (WBS
+W1 to W3) tests it first, and the revised contract is finalized in WBS 2.1.
+Once `packages/core` exists, its TypeScript is the source of truth; keep this
+page in sync with it.
 
 ## Contract types (sketch)
 
@@ -12,6 +13,7 @@ interface Backend {
   readonly kernelLanguage: 'cuda-cpp' | 'msl';
   isAvailable(): Promise<Availability>; // never throws; explains why not
   devices(): readonly Device[];
+  device(ordinal: number): Device; // throws RangeError if out of range
 }
 
 abstract class Device extends NativeResource {
@@ -47,23 +49,23 @@ interface LaunchConfig {
 }
 ```
 
-Users get objects from factories (`backend.devices()`,
+Users get objects from factories (`backend.device(0)`, `backend.devices()`,
 `device.createStream()`); they don't construct backend classes themselves.
 
 ## Mapping to each backend
 
-| Contract              | CUDA backend                                                  | Metal backend                                                     |
-| --------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `Device`              | `CUdevice` + primary context (`cuDevicePrimaryCtxRetain`)     | `id<MTLDevice>`                                                   |
-| `Stream`              | `CUstream` (non-blocking)                                     | `id<MTLCommandQueue>` + current `MTLCommandBuffer`                |
-| `Buffer`              | `CUdeviceptr` (`cuMemAlloc`)                                  | `id<MTLBuffer>` (`MTLResourceStorageModeShared`)                  |
-| `Buffer.write/read`   | `cuMemcpyHtoDAsync` / `DtoHAsync` + sync                      | `memcpy` to/from `contents` after queue completion                |
-| `Program` to `Kernel` | NVRTC to PTX/CUBIN, `cuModuleLoadData`, `cuModuleGetFunction` | `newLibraryWithSource`, `newComputePipelineState`                 |
-| `launch(grid, block)` | `cuLaunchKernel(grid, block, smem, stream, args)`             | `dispatchThreadgroups(grid, block)`, `setThreadgroupMemoryLength` |
-| Kernel args           | `void*[]` of pointers to the values                           | `setBuffer(i)` / `setBytes(i)` in order                           |
-| `synchronize()`       | `cuStreamSynchronize` on a koffi async worker                 | commit + `addCompletedHandler` to a threadsafe function           |
-| `GpuEvent`            | `CUevent`                                                     | `MTLSharedEvent` + signal value                                   |
-| Errors                | `CUresult` / `nvrtcResult` to `CudaError`                     | `NSError` / nil returns to `MetalError`                           |
+| Contract              | CUDA backend                                                                                                               | Metal backend                                                     |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `Device`              | `CUdevice` + primary context (`cuDevicePrimaryCtxRetain`)                                                                  | `id<MTLDevice>`                                                   |
+| `Stream`              | `CUstream` (non-blocking)                                                                                                  | `id<MTLCommandQueue>` + current `MTLCommandBuffer`                |
+| `Buffer`              | `CUdeviceptr` (`cuMemAlloc`)                                                                                               | `id<MTLBuffer>` (`MTLResourceStorageModeShared`)                  |
+| `Buffer.write/read`   | `cuMemcpyHtoDAsync` / `DtoHAsync` + sync                                                                                   | `memcpy` to/from `contents` after queue completion                |
+| `Program` to `Kernel` | NVRTC to PTX/CUBIN, `cuModuleLoadData`, `cuModuleGetFunction`                                                              | `newLibraryWithSource`, `newComputePipelineState`                 |
+| `launch(grid, block)` | `cuLaunchKernel(grid, block, smem, stream, args)`                                                                          | `dispatchThreadgroups(grid, block)`, `setThreadgroupMemoryLength` |
+| Kernel args           | `void*[]` of pointers to the values                                                                                        | `setBuffer(i)` / `setBytes(i)` in order                           |
+| `synchronize()`       | Proposed: `cuLaunchHostFunc` completion callback ([ADR 0009](../adr/0009-cuda-completion-via-host-callbacks.md), spike S1) | commit + `addCompletedHandler` to a threadsafe function           |
+| `GpuEvent`            | `CUevent`                                                                                                                  | `MTLSharedEvent` + signal value                                   |
+| Errors                | `CUresult` / `nvrtcResult` to `CudaError`                                                                                  | `NSError` / nil returns to `MetalError`                           |
 
 ## Capabilities (initial list)
 
