@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
 
 /** Workspace folders whose sub-directories with a package.json become Vitest projects. */
-const PROJECT_ROOTS = ['packages', 'examples'] as const;
+const PROJECT_ROOTS = ['packages', 'examples', 'scripts'] as const;
 
 /**
  * Backend packages that own `*.native.ts` hardware adapters (WBS 10.15).
@@ -80,7 +80,7 @@ export default defineConfig(({ mode }) => {
       passWithNoTests: true,
       coverage: {
         provider: 'v8',
-        include: ['packages/*/src/**/*.ts'],
+        include: ['packages/*/src/**/*.ts', 'scripts/*/src/**/*.ts'],
         exclude: ['**/*.test.ts', '**/*.test-d.ts', '**/*.d.ts', ...nativeExcludes(backend)],
         reporter: ['text-summary', 'html', 'lcov'],
         thresholds: {

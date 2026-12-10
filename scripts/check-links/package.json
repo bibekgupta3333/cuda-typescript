@@ -1,0 +1,15 @@
+{
+  "name": "@cuda-typescript/check-links",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Repository script: checks that relative Markdown links and anchors resolve.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "vitest run"
+  }
+}
