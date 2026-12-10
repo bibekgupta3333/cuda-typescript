@@ -10,7 +10,7 @@ export interface VectorAddOptions {
   readonly backend?: Backend;
   /** Number of `f32` elements per vector; an integer in `[1, 2^32 - 1]`. Defaults to 2^20. */
   readonly elements?: number;
-  /** Threads per block (threadgroup). Defaults to 256. */
+  /** Threads per block (threadgroup): a positive integer within the device limit. Defaults to 256. */
   readonly blockSize?: number;
 }
 
@@ -28,6 +28,13 @@ export interface VectorAddResult {
 const DEFAULT_ELEMENTS = 1 << 20;
 const DEFAULT_BLOCK_SIZE = 256;
 const MAX_U32 = 0xffff_ffff;
+
+/** @throws RangeError unless `value` is an integer in `[1, 2^32 - 1]`. */
+const requireCount = (name: string, value: number): void => {
+  if (!Number.isInteger(value) || value < 1 || value > MAX_U32) {
+    throw new RangeError(`${name} must be an integer in [1, 2^32 - 1], got ${String(value)}`);
+  }
+};
 
 /** Deterministic inputs with fractional parts, so the sums exercise f32 rounding. */
 const inputs = (elements: number): { readonly a: Float32Array; readonly b: Float32Array } => ({
@@ -50,9 +57,9 @@ export const main = async (options: VectorAddOptions = {}): Promise<VectorAddRes
   const backend = options.backend ?? new MetalBackend();
   const elements = options.elements ?? DEFAULT_ELEMENTS;
   const blockSize = options.blockSize ?? DEFAULT_BLOCK_SIZE;
-  if (!Number.isInteger(elements) || elements < 1 || elements > MAX_U32) {
-    throw new RangeError(`elements must be an integer in [1, 2^32 - 1], got ${String(elements)}`);
-  }
+  requireCount('elements', elements);
+  // The upper bound for blockSize is the device and kernel limit, checked by the launch.
+  requireCount('blockSize', blockSize);
 
   const device = backend.device(0);
   try {

@@ -52,11 +52,15 @@ describe.runIf(availability.available)(`vector-add example on Metal${skipReason}
       const backend = new MetalBackend();
       await main({ backend, elements: 4096 });
       const device = backend.device(0);
-      expect(device.disposed).toBe(false);
-      using buffer = device.allocate(4);
-      await buffer.write(new Uint32Array([7]));
-      expect(await buffer.read(new Uint32Array(1))).toEqual(new Uint32Array([7]));
-      device.dispose();
+      try {
+        expect(device.disposed).toBe(false);
+        // The buffer's scope closes before the device is disposed.
+        using buffer = device.allocate(4);
+        await buffer.write(new Uint32Array([7]));
+        expect(await buffer.read(new Uint32Array(1))).toEqual(new Uint32Array([7]));
+      } finally {
+        device.dispose();
+      }
     },
     TIMEOUT_MS,
   );
@@ -80,5 +84,10 @@ describe('vector-add example without a GPU', () => {
 
   it.each([0, -1, 1.5, 2 ** 32, Number.NaN])('rejects %s elements with a RangeError', async (n) => {
     await expect(main({ elements: n })).rejects.toThrow(RangeError);
+  });
+
+  it.each([0, -1, 1.5, Number.NaN])('rejects a block size of %s with a RangeError', async (n) => {
+    await expect(main({ blockSize: n })).rejects.toThrow(/^blockSize must be an integer/);
+    await expect(main({ blockSize: n })).rejects.toThrow(RangeError);
   });
 });
