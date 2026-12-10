@@ -20,9 +20,13 @@ export class MetalRuntime {
     native.init(dispatcher.receive);
   }
 
-  /** Wraps a fresh native handle so it is released through this runtime. */
-  public retain(handle: NativeHandle): RetainedHandle {
-    return new RetainedHandle(handle, (value) => {
+  /**
+   * Wraps a fresh native handle so it is released through this runtime.
+   *
+   * @param kind - The contract name of the owning resource, for warnings (for example `Buffer`).
+   */
+  public retain(handle: NativeHandle, kind: string): RetainedHandle {
+    return new RetainedHandle(handle, kind, (value) => {
       this.native.release(value);
     });
   }

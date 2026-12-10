@@ -1,4 +1,4 @@
-import { Kernel } from '@cuda-typescript/core';
+import { Kernel, type LaunchLimits } from '@cuda-typescript/core';
 
 import type { RetainedHandle } from '../runtime/retained-handle.js';
 
@@ -7,15 +7,15 @@ import type { RetainedHandle } from '../runtime/retained-handle.js';
  */
 export class MetalKernel extends Kernel {
   public readonly entryPoint: string;
-  /** Most threads one threadgroup (block) may have for this pipeline. */
-  public readonly maxTotalThreadsPerThreadgroup: number;
+  /** The limits a launch of this kernel is checked against (`normalizeLaunchConfig`). */
+  public readonly launchLimits: LaunchLimits;
   readonly #pipeline: RetainedHandle;
 
-  constructor(pipeline: RetainedHandle, entryPoint: string, maxTotalThreadsPerThreadgroup: number) {
+  constructor(pipeline: RetainedHandle, entryPoint: string, launchLimits: LaunchLimits) {
     super();
     this.#pipeline = pipeline;
     this.entryPoint = entryPoint;
-    this.maxTotalThreadsPerThreadgroup = maxTotalThreadsPerThreadgroup;
+    this.launchLimits = launchLimits;
   }
 
   /**

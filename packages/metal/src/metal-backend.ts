@@ -83,7 +83,7 @@ export class MetalBackend extends Backend {
     const devices: MetalDevice[] = [];
     try {
       for (let ordinal = 0; ordinal < deviceCount; ordinal += 1) {
-        const handle = runtime.retain(runtime.native.openDevice(ordinal));
+        const handle = runtime.retain(runtime.native.openDevice(ordinal), 'Device');
         devices.push(new MetalDevice(runtime, handle, this.#deviceName(runtime, handle)));
       }
     } catch (error) {

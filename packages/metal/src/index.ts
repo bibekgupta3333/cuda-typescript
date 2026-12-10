@@ -14,6 +14,7 @@ export {
   COMMAND_BUFFER_STATUS,
   type CompiledPipeline,
   type CompletionRecord,
+  type DeviceLimits,
   type MetalNative,
   NATIVE_ERROR_CODES,
   type NativeHandle,

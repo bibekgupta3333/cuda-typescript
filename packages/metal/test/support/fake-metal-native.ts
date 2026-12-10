@@ -2,6 +2,7 @@ import {
   COMMAND_BUFFER_STATUS,
   type CompiledPipeline,
   type CompletionRecord,
+  type DeviceLimits,
   type MetalNative,
   NATIVE_ERROR_CODES,
   type NativeHandle,
@@ -54,6 +55,7 @@ export class FakeMetalNative implements MetalNative {
   public readonly calls: Method[] = [];
   public compileSource: string | undefined;
   public maxTotalThreadsPerThreadgroup = 1024;
+  public staticThreadgroupMemoryLength = 0;
   readonly #deviceNames: readonly string[];
   readonly #objects = new Map<NativeHandle, { kind: Kind; bytes?: Uint8Array }>();
   readonly #failures = new Map<Method, Error>();
@@ -154,6 +156,12 @@ export class FakeMetalNative implements MetalNative {
     return this.#deviceNames[0] ?? '';
   }
 
+  public deviceLimits(device: NativeHandle): DeviceLimits {
+    this.#enter('deviceLimits');
+    this.#get(device, 'device');
+    return { maxThreadsPerThreadgroup: [1024, 1024, 1024], maxThreadgroupMemoryLength: 32768 };
+  }
+
   public newCommandQueue(device: NativeHandle): NativeHandle {
     this.#enter('newCommandQueue');
     this.#get(device, 'device');
@@ -186,6 +194,7 @@ export class FakeMetalNative implements MetalNative {
       handle: this.#put('pipeline'),
       maxTotalThreadsPerThreadgroup: this.maxTotalThreadsPerThreadgroup,
       threadExecutionWidth: 32,
+      staticThreadgroupMemoryLength: this.staticThreadgroupMemoryLength,
     };
   }
 

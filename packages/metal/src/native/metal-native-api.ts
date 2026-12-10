@@ -42,6 +42,20 @@ export interface CompiledPipeline {
   readonly maxTotalThreadsPerThreadgroup: number;
   /** `MTLComputePipelineState.threadExecutionWidth` (the SIMD-group width). */
   readonly threadExecutionWidth: number;
+  /** `MTLComputePipelineState.staticThreadgroupMemoryLength`, in bytes. */
+  readonly staticThreadgroupMemoryLength: number;
+}
+
+/**
+ * Result of {@link MetalNative.deviceLimits}.
+ *
+ * @experimental Walking skeleton (WBS W2).
+ */
+export interface DeviceLimits {
+  /** `MTLDevice.maxThreadsPerThreadgroup` as `[width, height, depth]`. */
+  readonly maxThreadsPerThreadgroup: NativeSize;
+  /** `MTLDevice.maxThreadgroupMemoryLength`, in bytes. */
+  readonly maxThreadgroupMemoryLength: number;
 }
 
 /**
@@ -86,6 +100,8 @@ export interface MetalNative {
   openDevice(ordinal: number): NativeHandle;
   /** `MTLDevice.name`. */
   deviceName(device: NativeHandle): string;
+  /** The device's threadgroup limits. */
+  deviceLimits(device: NativeHandle): DeviceLimits;
   /** A command queue that admits at most `maxCommandBufferCount` command buffers in flight. */
   newCommandQueue(device: NativeHandle, maxCommandBufferCount: number): NativeHandle;
 

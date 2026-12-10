@@ -136,6 +136,7 @@ class MetalAddon : public Napi::Addon<MetalAddon> {
                              InstanceMethod("deviceCount", &MetalAddon::DeviceCount),
                              InstanceMethod("openDevice", &MetalAddon::OpenDevice),
                              InstanceMethod("deviceName", &MetalAddon::DeviceName),
+                             InstanceMethod("deviceLimits", &MetalAddon::DeviceLimits),
                              InstanceMethod("newCommandQueue", &MetalAddon::NewCommandQueue),
                              InstanceMethod("newBuffer", &MetalAddon::NewBuffer),
                              InstanceMethod("bufferWrite", &MetalAddon::BufferWrite),
@@ -216,6 +217,29 @@ class MetalAddon : public Napi::Addon<MetalAddon> {
       if (device == nil) return env.Undefined();
       const char* name = device.name.UTF8String;
       return Napi::String::New(env, name != nullptr ? name : "");
+    });
+  }
+
+  // deviceLimits(device) -> { maxThreadsPerThreadgroup: [x, y, z], maxThreadgroupMemoryLength }.
+  Napi::Value DeviceLimits(const Napi::CallbackInfo& info) {
+    constexpr const char* kApi = "MTLDevice.maxThreadsPerThreadgroup";
+    return Guarded(info, kApi, [&]() -> Napi::Value {
+      Napi::Env env = info.Env();
+      Args args(info, kApi);
+      uint32_t handle = args.Handle(0);
+      if (!args.Ok()) return env.Undefined();
+      id<MTLDevice> device = Lookup(env, kApi, handle, HandleKind::Device);
+      if (device == nil) return env.Undefined();
+      MTLSize perGroup = device.maxThreadsPerThreadgroup;
+      Napi::Array dims = Napi::Array::New(env, 3);
+      dims.Set(0u, Napi::Number::New(env, static_cast<double>(perGroup.width)));
+      dims.Set(1u, Napi::Number::New(env, static_cast<double>(perGroup.height)));
+      dims.Set(2u, Napi::Number::New(env, static_cast<double>(perGroup.depth)));
+      Napi::Object limits = Napi::Object::New(env);
+      limits.Set("maxThreadsPerThreadgroup", dims);
+      limits.Set("maxThreadgroupMemoryLength",
+                 Napi::Number::New(env, static_cast<double>(device.maxThreadgroupMemoryLength)));
+      return limits;
     });
   }
 

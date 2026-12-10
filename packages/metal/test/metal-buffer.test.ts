@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { DisposedError, Stream } from '@cuda-typescript/core';
+import { DisposedError, GpuResourceWarning, Stream } from '@cuda-typescript/core';
 
 import { MetalError, NATIVE_ERROR_CODES } from '../src/index.js';
 import { COPY_CHUNK_BYTES } from '../src/runtime/host-copy.js';
@@ -135,15 +135,21 @@ describe('MetalBuffer', () => {
     buffer.dispose();
     expect(native.released).toHaveLength(1);
     const failing = device.allocate(4);
-    native.failNext(
-      'release',
-      nativeError({ api: 'release', code: NATIVE_ERROR_CODES.invalidHandle, message: 'x' }),
-    );
+    const cause = nativeError({
+      api: 'release',
+      code: NATIVE_ERROR_CODES.invalidHandle,
+      message: 'x',
+    });
+    native.failNext('release', cause);
     expect(() => {
       failing.dispose();
     }).not.toThrow();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Buffer release failed'), {
-      type: 'GpuResourceWarning',
+    const [warning] = warn.mock.calls[0] ?? [];
+    expect(warning).toBeInstanceOf(GpuResourceWarning);
+    expect(warning).toMatchObject({
+      code: 'GPU_RESOURCE_RELEASE_FAILED',
+      resource: 'Buffer',
+      cause,
     });
   });
 });

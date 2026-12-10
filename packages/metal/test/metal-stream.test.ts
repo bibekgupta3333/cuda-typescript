@@ -72,7 +72,13 @@ describe('MetalStream.launch', () => {
     }).toThrow(RangeError);
     expect(() => {
       stream.launch(kernel, { grid: 1, block: [1024, 2] });
-    }).toThrow(/at most 1024/);
+    }).toThrow(/above the limit of 1024 \(maxThreadsPerBlock\)/);
+    expect(() => {
+      stream.launch(kernel, { grid: 1, block: 1, sharedMemoryBytes: 32769 });
+    }).toThrow(/maxSharedMemoryBytes/);
+    expect(() => {
+      stream.launch(kernel, { grid: 1, block: 1 }, { type: 'u32', value: -1 });
+    }).toThrow(RangeError);
     expect(() => {
       stream.launch(kernel, { grid: 1, block: 1 }, { type: 'f64', value: 1 });
     }).toThrow(LaunchError);

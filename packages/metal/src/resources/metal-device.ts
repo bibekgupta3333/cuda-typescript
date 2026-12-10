@@ -8,6 +8,8 @@ import {
 } from '@cuda-typescript/core';
 
 import { nativeErrorDetails, toMetalError } from '../errors/native-errors.js';
+import { launchLimitsOf } from '../launch/launch-limits.js';
+import type { DeviceLimits } from '../native/metal-native-api.js';
 import { MAX_COMMAND_BUFFERS_IN_FLIGHT, type MetalRuntime } from '../runtime/metal-runtime.js';
 import type { RetainedHandle } from '../runtime/retained-handle.js';
 import { MetalBuffer } from './metal-buffer.js';
@@ -25,6 +27,7 @@ export class MetalDevice extends Device {
   public readonly name: string;
   readonly #runtime: MetalRuntime;
   readonly #handle: RetainedHandle;
+  #limits: DeviceLimits | undefined;
 
   constructor(runtime: MetalRuntime, handle: RetainedHandle, name: string) {
     super();
@@ -40,7 +43,7 @@ export class MetalDevice extends Device {
     );
     return new MetalStream(
       this.#runtime,
-      this.#runtime.retain(queue),
+      this.#runtime.retain(queue, 'Stream'),
       MAX_COMMAND_BUFFERS_IN_FLIGHT,
     );
   }
@@ -53,7 +56,7 @@ export class MetalDevice extends Device {
     const buffer = this.#call('newBufferWithLength:options:', () =>
       this.#runtime.native.newBuffer(this.#handle.value, bytes),
     );
-    return new MetalBuffer(this.#runtime, this.#runtime.retain(buffer), bytes);
+    return new MetalBuffer(this.#runtime, this.#runtime.retain(buffer, 'Buffer'), bytes);
   }
 
   // WaitOptions (signal, timeoutMs) are honored from WBS 2.9.
@@ -61,6 +64,10 @@ export class MetalDevice extends Device {
     this.assertNotDisposed();
     const source = program.sourceFor('msl');
     const { entryPoint } = program;
+    this.#limits ??= this.#call('MTLDevice.maxThreadsPerThreadgroup', () =>
+      this.#runtime.native.deviceLimits(this.#handle.value),
+    );
+    const deviceLimits = this.#limits;
     let compiled;
     try {
       compiled = await this.#runtime.native.compilePipeline(this.#handle.value, source, entryPoint);
@@ -72,9 +79,9 @@ export class MetalDevice extends Device {
       });
     }
     const kernel = new MetalKernel(
-      this.#runtime.retain(compiled.handle),
+      this.#runtime.retain(compiled.handle, 'Kernel'),
       entryPoint,
-      compiled.maxTotalThreadsPerThreadgroup,
+      launchLimitsOf(deviceLimits, compiled),
     );
     if (this.disposed) {
       // Disposed while compiling: release the pipeline (dispose() reports a failure as

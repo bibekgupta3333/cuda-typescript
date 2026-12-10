@@ -1,3 +1,5 @@
+import { GpuResourceWarning } from '@cuda-typescript/core';
+
 import type { NativeHandle } from '../native/metal-native-api.js';
 
 /**
@@ -10,13 +12,16 @@ import type { NativeHandle } from '../native/metal-native-api.js';
  */
 export class RetainedHandle {
   readonly #value: NativeHandle;
+  readonly #kind: string;
   readonly #release: (handle: NativeHandle) => void;
   #holds = 0;
   #releaseRequested = false;
   #released = false;
 
-  constructor(value: NativeHandle, release: (handle: NativeHandle) => void) {
+  /** @param kind - The contract name of the owning resource, used in warnings. */
+  constructor(value: NativeHandle, kind: string, release: (handle: NativeHandle) => void) {
     this.#value = value;
+    this.#kind = kind;
     this.#release = release;
   }
 
@@ -45,9 +50,14 @@ export class RetainedHandle {
     try {
       this.#releaseNow();
     } catch (error) {
+      // Same report as a failed release in NativeResource.dispose(): native error as cause.
       process.emitWarning(
-        `Deferred release of native handle ${String(this.#value)} failed: ${String(error)}`,
-        { type: 'GpuResourceWarning' },
+        new GpuResourceWarning(
+          'GPU_RESOURCE_RELEASE_FAILED',
+          this.#kind,
+          `${this.#kind} deferred release failed: ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        ),
       );
     }
   }

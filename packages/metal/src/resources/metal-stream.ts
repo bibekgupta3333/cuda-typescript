@@ -1,14 +1,15 @@
 import {
-  Buffer,
   type GpuError,
   type Kernel,
   type KernelArg,
   type LaunchConfig,
+  LaunchError,
   normalizeLaunchConfig,
+  type PackedKernelArg,
+  packKernelArgs,
   Stream,
 } from '@cuda-typescript/core';
 
-import { packScalar } from '../launch/pack-scalar.js';
 import type { MetalRuntime } from '../runtime/metal-runtime.js';
 import type { RetainedHandle } from '../runtime/retained-handle.js';
 import { registerStream } from '../runtime/stream-registry.js';
@@ -84,12 +85,13 @@ export class MetalStream extends Stream {
 }
 
 /**
- * Validates a launch and resolves its handles. Pure apart from reading the resources'
- * disposed state.
+ * Validates a launch with the core helpers (`normalizeLaunchConfig` against the
+ * kernel's limits, `packKernelArgs`) and resolves its handles. Pure apart from reading
+ * the resources' disposed state.
  *
  * @throws TypeError if the kernel or a buffer argument is not from the Metal backend,
- *   or the config is invalid; RangeError if the block exceeds the kernel's limit;
- *   DisposedError if the kernel or a buffer has been disposed.
+ *   or the config or an argument is invalid; RangeError if a value exceeds its limit;
+ *   DisposedError if the kernel or a buffer has been disposed; LaunchError for `f64`.
  */
 const prepareLaunch = (
   kernel: Kernel,
@@ -100,27 +102,31 @@ const prepareLaunch = (
     throw new TypeError('The kernel was not compiled by the Metal backend');
   }
   const pipeline = kernel.pipelineHandle();
-  const { grid, block, sharedMemoryBytes } = normalizeLaunchConfig(config);
-  const threads = block[0] * block[1] * block[2];
-  if (threads > kernel.maxTotalThreadsPerThreadgroup) {
-    throw new RangeError(
-      `block has ${String(threads)} threads; kernel "${kernel.entryPoint}" allows at most ${String(kernel.maxTotalThreadsPerThreadgroup)}`,
-    );
-  }
+  const { grid, block, sharedMemoryBytes } = normalizeLaunchConfig(config, kernel.launchLimits);
   return {
     pipeline,
-    args: args.map((arg, index) => (isBuffer(arg) ? bufferHandleOf(arg, index) : packScalar(arg))),
+    args: packKernelArgs(args).map(nativeArgOf),
     grid,
     block,
     sharedMemoryBytes,
   };
 };
 
-const isBuffer = (arg: KernelArg): arg is Buffer => arg instanceof Buffer;
-
-const bufferHandleOf = (buffer: Buffer, index: number): RetainedHandle => {
-  if (!(buffer instanceof MetalBuffer)) {
-    throw new TypeError(`Argument ${String(index)} is a buffer not allocated by the Metal backend`);
+/** Maps a packed argument to what `dispatch` takes: a buffer handle or `setBytes` bytes. */
+const nativeArgOf = (arg: PackedKernelArg): RetainedHandle | Uint8Array => {
+  if (arg.kind === 'scalar') {
+    if (arg.type === 'f64') {
+      throw new LaunchError(
+        `args[${String(arg.index)}]: Metal kernels have no f64 type (MSL has no double); pass f32`,
+        { api: 'setBytes:length:atIndex:' },
+      );
+    }
+    return arg.bytes;
   }
-  return buffer.bufferHandle();
+  if (!(arg.buffer instanceof MetalBuffer)) {
+    throw new TypeError(
+      `args[${String(arg.index)}] is a buffer not allocated by the Metal backend`,
+    );
+  }
+  return arg.buffer.bufferHandle();
 };

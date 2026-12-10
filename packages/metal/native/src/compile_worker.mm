@@ -80,6 +80,8 @@ void CompileWorker::OnOK() {
                Napi::Number::New(env, static_cast<double>(pipeline_.maxTotalThreadsPerThreadgroup)));
     result.Set("threadExecutionWidth",
                Napi::Number::New(env, static_cast<double>(pipeline_.threadExecutionWidth)));
+    result.Set("staticThreadgroupMemoryLength",
+               Napi::Number::New(env, static_cast<double>(pipeline_.staticThreadgroupMemoryLength)));
     pipeline_ = nil;  // the handle table holds it now
     deferred_.Resolve(result);
   }

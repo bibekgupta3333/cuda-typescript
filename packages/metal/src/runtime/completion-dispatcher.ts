@@ -91,7 +91,7 @@ export class CompletionDispatcher {
       if (handler === undefined) {
         process.emitWarning(
           `Metal completion for unknown submission ${String(record.id)} was dropped`,
-          { type: 'GpuResourceWarning' },
+          { type: 'MetalWarning', code: 'METAL_UNKNOWN_COMPLETION' },
         );
         continue;
       }

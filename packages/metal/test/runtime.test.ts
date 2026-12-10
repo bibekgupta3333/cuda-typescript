@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { LaunchError } from '@cuda-typescript/core';
+import { GpuResourceWarning, MAX_LAUNCH_DIMENSION } from '@cuda-typescript/core';
 
-import { packScalar } from '../src/launch/pack-scalar.js';
+import { launchLimitsOf } from '../src/launch/launch-limits.js';
 import { CompletionDispatcher } from '../src/runtime/completion-dispatcher.js';
 import { bytesOf, COPY_CHUNK_BYTES, copyInChunks } from '../src/runtime/host-copy.js';
 import { RetainedHandle } from '../src/runtime/retained-handle.js';
@@ -24,18 +24,37 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('packScalar', () => {
-  it.each([
-    [{ type: 'i32', value: -2 } as const, [0xfe, 0xff, 0xff, 0xff]],
-    [{ type: 'u32', value: 0x01020304 } as const, [4, 3, 2, 1]],
-    [{ type: 'f32', value: 1 } as const, [0, 0, 0x80, 0x3f]],
-    [{ type: 'u64', value: 0x0102030405060708n } as const, [8, 7, 6, 5, 4, 3, 2, 1]],
-  ])('packs %o little-endian', (arg, bytes) => {
-    expect([...packScalar(arg)]).toEqual(bytes);
+describe('launchLimitsOf', () => {
+  it('maps the pipeline and device limits to the core LaunchLimits', () => {
+    const limits = launchLimitsOf(
+      { maxThreadsPerThreadgroup: [1024, 512, 64], maxThreadgroupMemoryLength: 32768 },
+      {
+        handle: 1,
+        maxTotalThreadsPerThreadgroup: 896,
+        threadExecutionWidth: 32,
+        staticThreadgroupMemoryLength: 1024,
+      },
+    );
+    expect(limits).toEqual({
+      maxThreadsPerBlock: 896,
+      maxBlockDim: [1024, 512, 64],
+      maxGridDim: [MAX_LAUNCH_DIMENSION, MAX_LAUNCH_DIMENSION, MAX_LAUNCH_DIMENSION],
+      maxSharedMemoryBytes: 31744,
+    });
+    expect(Object.isFrozen(limits)).toBe(true);
   });
 
-  it('rejects f64, which MSL has no type for', () => {
-    expect(() => packScalar({ type: 'f64', value: 1 })).toThrow(LaunchError);
+  it('never reports negative shared memory', () => {
+    const limits = launchLimitsOf(
+      { maxThreadsPerThreadgroup: [1, 1, 1], maxThreadgroupMemoryLength: 16 },
+      {
+        handle: 1,
+        maxTotalThreadsPerThreadgroup: 1,
+        threadExecutionWidth: 1,
+        staticThreadgroupMemoryLength: 32,
+      },
+    );
+    expect(limits.maxSharedMemoryBytes).toBe(0);
   });
 });
 
@@ -88,7 +107,7 @@ describe('bytesOf / copyInChunks', () => {
 describe('RetainedHandle', () => {
   it('releases at once when not held, and only once', () => {
     const release = vi.fn();
-    const handle = new RetainedHandle(7, release);
+    const handle = new RetainedHandle(7, 'Buffer', release);
     expect(handle.value).toBe(7);
     handle.release();
     handle.release();
@@ -98,7 +117,7 @@ describe('RetainedHandle', () => {
 
   it('defers the release until the last hold ends', () => {
     const release = vi.fn();
-    const handle = new RetainedHandle(7, release);
+    const handle = new RetainedHandle(7, 'Buffer', release);
     handle.hold();
     handle.hold();
     handle.release();
@@ -110,7 +129,7 @@ describe('RetainedHandle', () => {
 
   it('does not release when holds end without a release request', () => {
     const release = vi.fn();
-    const handle = new RetainedHandle(7, release);
+    const handle = new RetainedHandle(7, 'Buffer', release);
     handle.hold();
     handle.unhold();
     expect(release).not.toHaveBeenCalled();
@@ -120,7 +139,7 @@ describe('RetainedHandle', () => {
     const release = vi.fn(() => {
       throw new Error('native');
     });
-    const handle = new RetainedHandle(7, release);
+    const handle = new RetainedHandle(7, 'Buffer', release);
     expect(() => {
       handle.release();
     }).toThrow('native');
@@ -130,14 +149,20 @@ describe('RetainedHandle', () => {
 
   it('reports a deferred release failure as a warning', () => {
     const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
-    const handle = new RetainedHandle(7, () => {
-      throw new Error('native');
+    const cause = new Error('native');
+    const handle = new RetainedHandle(7, 'Buffer', () => {
+      throw cause;
     });
     handle.hold();
     handle.release();
     handle.unhold();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('native'), {
-      type: 'GpuResourceWarning',
+    const [warning] = warn.mock.calls[0] ?? [];
+    expect(warning).toBeInstanceOf(GpuResourceWarning);
+    expect(warning).toMatchObject({
+      code: 'GPU_RESOURCE_RELEASE_FAILED',
+      resource: 'Buffer',
+      message: 'Buffer deferred release failed: native',
+      cause,
     });
   });
 });
@@ -173,7 +198,8 @@ describe('CompletionDispatcher', () => {
     dispatcher.receive(record(id));
     await flush();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(`submission ${String(id)}`), {
-      type: 'GpuResourceWarning',
+      type: 'MetalWarning',
+      code: 'METAL_UNKNOWN_COMPLETION',
     });
   });
 

@@ -82,6 +82,10 @@ These follow spike S2 ([results](../../docs/research/spike-metal-completion.md),
 - **Native safety:** every entry point runs in `@autoreleasepool` and converts
   Objective-C exceptions; no C++ exception crosses N-API; the addon pins itself with
   `dlopen(self, RTLD_NODELETE)`.
+- **Launch validation lives in core:** `normalizeLaunchConfig(config, kernel.launchLimits)`
+  (limits from the pipeline and `deviceLimits`) and `packKernelArgs` (WBS 2.4). Metal
+  adds only its own rules: buffers must come from this backend, and `f64` is a
+  `LaunchError` because MSL has no `double`.
 - **Errors:** native errors carry `api`, `code` and (for `NSError`) `domain`. They
   become `MetalError`, `CompileError` (with the compiler log) or `LaunchError`.
   Command-buffer `timeout`, `pageFault`, `accessRevoked` and `deviceRemoved`
