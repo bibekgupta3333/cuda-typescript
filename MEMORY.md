@@ -28,3 +28,4 @@ Lasting project knowledge: decisions, constraints, and gotchas that aren't obvio
 - Metal: `makeCommandBuffer` blocks the calling thread when the queue's command buffers (default 64) are all in flight; apply back-pressure on the JS side.
 - Coverage: `*.native.ts` adapters are excluded from the PR gate; `pnpm test:hw:metal|cuda` (Vitest `--mode hw-<backend>`) covers only that backend's adapters.
 - ESLint's typed linting only sees files in a tsconfig: test folders need their own `tsconfig.json` extending `tsconfig.test.json`.
+- Typed-array reads are `number | undefined` under `noUncheckedIndexedAccess`, and lint forbids both `as number` (`non-nullable-type-assertion-style`) and `!` (`no-non-null-assertion`). In test-kit use `elementAt(array, i)` (NaN when out of range).
