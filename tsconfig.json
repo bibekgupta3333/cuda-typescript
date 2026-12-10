@@ -1,0 +1,10 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/core" },
+    { "path": "packages/cuda-bindings" },
+    { "path": "packages/cuda" },
+    { "path": "packages/metal" },
+    { "path": "packages/cuda-typescript" }
+  ]
+}
