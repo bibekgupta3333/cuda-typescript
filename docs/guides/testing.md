@@ -4,13 +4,8 @@ The plan of record for testing (Definition of Done, test levels, coverage
 targets, test tasks 10.x) is in the [WBS](../plan/wbs.md#testing-strategy).
 This guide covers how to run and write tests.
 
-## Test levels
-
-| Level                | Where                                          | Needs hardware    | Runs in CI                        |
-| -------------------- | ---------------------------------------------- | ----------------- | --------------------------------- |
-| Unit                 | `packages/*/test/*.test.ts`                    | no                | yes                               |
-| Shared backend suite | `packages/test-kit` (WBS 2.6), run per backend | yes (per backend) | skipped without a GPU             |
-| Examples             | `examples/*`                                   | yes               | no (manual / self-hosted runners) |
+The test levels, what each proves and when each runs are defined once in the
+[WBS testing strategy](../plan/wbs.md#testing-strategy).
 
 ## Running tests
 
@@ -32,8 +27,12 @@ Code that can only run on a GPU lives in thin `*.native.ts` adapter files. The
 PR gate excludes them, and hardware runs include them:
 
 ```sh
-CUDA_TS_HARDWARE_COVERAGE=1 pnpm test:coverage
+pnpm test:hw:metal   # on Apple Silicon: covers packages/metal adapters
+pnpm test:hw:cuda    # on an NVIDIA host: covers packages/cuda and cuda-bindings adapters
 ```
+
+The scripts use Vitest's `--mode`, so they work the same in bash, cmd and
+PowerShell.
 
 Keep logic out of `*.native.ts`. Everything else talks to the adapters through an
 injected interface, so fakes can test it in every PR. See the
