@@ -9,6 +9,7 @@
   },
   "scripts": {
     "build": "tsc -b",
+    "build:native": "pnpm --filter @cuda-typescript/metal build:native",
     "clean": "tsc -b --clean",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -18,7 +19,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:hw:metal": "vitest run --coverage --mode hw-metal",
+    "test:hw:metal": "pnpm build:native && vitest run --coverage --mode hw-metal",
     "test:hw:cuda": "vitest run --coverage --mode hw-cuda",
     "test:packaging": "pnpm build && node scripts/test-packaging/src/main.ts",
     "check": "pnpm format:check && pnpm check:links && pnpm lint && pnpm build && pnpm test:coverage",

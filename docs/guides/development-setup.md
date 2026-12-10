@@ -19,6 +19,14 @@ pnpm install
 pnpm check         # format check, link check, lint, build, test
 ```
 
+On macOS, build the Metal addon to run the Metal hardware tests (they skip without it):
+
+```sh
+pnpm build:native  # node-gyp with Command Line Tools; prints "skipped" on other platforms
+```
+
+`pnpm install` never compiles it, so installs work the same on Linux and Windows.
+
 To switch Node automatically when you `cd` in, add `eval "$(fnm env --use-on-cd)"` to your shell profile.
 
 ## Everyday commands
@@ -26,6 +34,8 @@ To switch Node automatically when you `cd` in, add `eval "$(fnm env --use-on-cd)
 | Command                                           | What it does                                               |
 | ------------------------------------------------- | ---------------------------------------------------------- |
 | `pnpm build`                                      | `tsc -b`: builds every package in dependency order         |
+| `pnpm build:native`                               | Builds the Metal addon (macOS only)                        |
+| `pnpm test:hw:metal`                              | Builds the addon, then a hardware run with coverage        |
 | `pnpm test`                                       | All Vitest projects                                        |
 | `pnpm test:coverage`                              | Tests with coverage gates                                  |
 | `pnpm test:packaging`                             | Pack, lint, clean-install and import every package         |

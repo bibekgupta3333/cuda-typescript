@@ -49,6 +49,12 @@ CI runs this in the `packaging` job on Linux, macOS and Windows with Node 24 and
 26, on every PR. Set `CUDA_TS_KEEP_PACKAGING_DIR=1` to keep the temporary
 directory for debugging.
 
+## Type-level tests
+
+`*.test-d.ts` files hold type-level tests (`expectTypeOf`, `@ts-expect-error`). Vitest
+type-checks them with `tsc` in every package whose `test/` folder has a `tsconfig.json`; the
+same run type-checks the other test files there too. See WBS 10.2.
+
 ## Coverage gates
 
 Thresholds live in `vitest.config.ts` and match the
@@ -63,7 +69,9 @@ pnpm test:hw:cuda    # on an NVIDIA host: covers packages/cuda and cuda-bindings
 ```
 
 The scripts use Vitest's `--mode`, so they work the same in bash, cmd and
-PowerShell.
+PowerShell. `test:hw:metal` first builds the Metal addon (`pnpm build:native`). In
+a hardware run, a backend that isn't available fails the run instead of skipping
+its tests, because a skipped hardware test is not a pass.
 
 Keep logic out of `*.native.ts`. Everything else talks to the adapters through an
 injected interface, so fakes can test it in every PR. See the
@@ -223,10 +231,10 @@ message.
 
 ## Hardware matrix
 
-| Backend | Verified on                                                 | CI                                                                                                                                                                                                                                                                                                                     |
-| ------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Metal   | Apple M4 Pro, macOS, Node 26 (feasibility probe 2026-12-09) | Every GitHub-hosted macOS runner (arm64 and Intel) exposes an `Apple Paravirtual device` that compiles MSL at runtime and runs compute correctly, but lacks `apple6`+/`metal3` and is not real hardware ([probe, 2026-12-09](../research/github-macos-metal.md)). Hardware sign-off needs a self-hosted Mac (WBS 9.3a) |
-| CUDA    | not yet (open question Q1)                                  | needs a self-hosted NVIDIA runner (WBS 9.3)                                                                                                                                                                                                                                                                            |
+| Backend | Verified on                                                    | CI                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Metal   | Apple M4 Pro, macOS 26.4, Node 26 (W2 hardware run 2026-12-09) | CI builds the addon on macOS runners and runs the Metal tests there. Every GitHub-hosted macOS runner (arm64 and Intel) exposes an `Apple Paravirtual device` that compiles MSL at runtime and runs compute correctly, but lacks `apple6`+/`metal3` and is not real hardware ([probe, 2026-12-09](../research/github-macos-metal.md)). Hardware sign-off needs a self-hosted Mac (WBS 9.3a) |
+| CUDA    | not yet (open question Q1)                                     | needs a self-hosted NVIDIA runner (WBS 9.3)                                                                                                                                                                                                                                                                                                                                                 |
 
 Before marking a hardware task `done` in the WBS, record the GPU, OS, driver
 and Node version in the PR description.

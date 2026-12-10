@@ -2,3 +2,32 @@ packages:
   - packages/*
   - examples/*
   - scripts/*
+# koffi 3.5.0 (ADR 0003 probe version) is younger than pnpm's minimumReleaseAge;
+# these exact versions are exempt. Remove the list once they age past it.
+minimumReleaseAgeExclude:
+  - '@koromix/koffi-android-arm64@3.5.0'
+  - '@koromix/koffi-android-x64@3.5.0'
+  - '@koromix/koffi-darwin-arm64@3.5.0'
+  - '@koromix/koffi-darwin-x64@3.5.0'
+  - '@koromix/koffi-freebsd-arm64@3.5.0'
+  - '@koromix/koffi-freebsd-ia32@3.5.0'
+  - '@koromix/koffi-freebsd-x64@3.5.0'
+  - '@koromix/koffi-linux-arm64@3.5.0'
+  - '@koromix/koffi-linux-arm@3.5.0'
+  - '@koromix/koffi-linux-ia32@3.5.0'
+  - '@koromix/koffi-linux-loong64@3.5.0'
+  - '@koromix/koffi-linux-ppc64@3.5.0'
+  - '@koromix/koffi-linux-riscv64@3.5.0'
+  - '@koromix/koffi-linux-x64@3.5.0'
+  - '@koromix/koffi-openbsd-arm64@3.5.0'
+  - '@koromix/koffi-openbsd-ia32@3.5.0'
+  - '@koromix/koffi-openbsd-x64@3.5.0'
+  - '@koromix/koffi-win32-arm64@3.5.0'
+  - '@koromix/koffi-win32-ia32@3.5.0'
+  - '@koromix/koffi-win32-x64@3.5.0'
+  - koffi@3.5.0
+
+# koffi ships prebuilt binaries as optional dependencies; its install script only
+# falls back to a source build, which needs a C++ toolchain (ADR 0003).
+allowBuilds:
+  koffi: false
