@@ -49,3 +49,14 @@ export { vectorAdd } from './reference/vector-add.js';
 export { matmul, type MatmulShape } from './reference/matmul.js';
 export { SeededRandom } from './data/seeded-random.js';
 export { randomFloats, type RandomFloatsOptions, specialFloats } from './data/generators.js';
+// WBS 10.5a: backend-neutral fault-injection machinery (the fakes live with their backends).
+export {
+  type ArgsOf,
+  FaultPlan,
+  type FaultPoint,
+  type FaultRuleOptions,
+  type MethodOf,
+  type RecordedCall,
+  type UnfiredRule,
+} from './faults/fault-plan.js';
+export { causeChain } from './faults/cause-chain.js';
