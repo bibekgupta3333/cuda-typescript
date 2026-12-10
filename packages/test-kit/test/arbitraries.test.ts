@@ -21,11 +21,16 @@ import {
   assertProperty,
 } from '../src/index.js';
 
+// `fc.sample` draws from a random seed unless given one. The coverage checks below
+// (both ends reached, every form produced) then fail on a small share of seeds
+// (about 0.5% for the ends of arbSafeInteger), so they sample from a fixed seed.
+const SAMPLE_SEED = 42;
+
 // The arbitraries must only produce values core accepts; otherwise a property
 // built on them would fail for the wrong reason.
 describe('arbitraries', () => {
   it('arbSafeInteger stays within its bounds and reaches both ends', () => {
-    const values = fc.sample(arbSafeInteger(-3, 2 ** 40), 2000);
+    const values = fc.sample(arbSafeInteger(-3, 2 ** 40), { numRuns: 2000, seed: SAMPLE_SEED });
     expect(values.every((v) => Number.isSafeInteger(v) && v >= -3 && v <= 2 ** 40)).toBe(true);
     expect(values).toContain(-3);
     expect(values).toContain(2 ** 40);
@@ -52,7 +57,9 @@ describe('arbitraries', () => {
 
   it('arbDim3 produces every accepted form', () => {
     const forms = new Set(
-      fc.sample(arbDim3(), 500).map((dim) => (typeof dim === 'number' ? 0 : dim.length)),
+      fc
+        .sample(arbDim3(), { numRuns: 500, seed: SAMPLE_SEED })
+        .map((dim) => (typeof dim === 'number' ? 0 : dim.length)),
     );
     expect(forms).toEqual(new Set([0, 1, 2, 3]));
   });
@@ -77,7 +84,9 @@ describe('arbitraries', () => {
   });
 
   it('arbScalarType covers every scalar type', () => {
-    expect(new Set(fc.sample(arbScalarType(), 200))).toEqual(new Set(SCALAR_TYPES));
+    expect(new Set(fc.sample(arbScalarType(), { numRuns: 200, seed: SAMPLE_SEED }))).toEqual(
+      new Set(SCALAR_TYPES),
+    );
   });
 
   it('arbScalarArg produces arguments packKernelArgs accepts, of the requested type', () => {

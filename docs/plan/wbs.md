@@ -1,6 +1,6 @@
 # Work Breakdown Structure (WBS)
 
-Owner: project maintainers. Last updated: 2026-12-09.
+Owner: project maintainers. Last updated: 2026-12-10.
 
 This is the plan of record. When a task's status changes, update its row in the
 same PR. A task is `done` only when it meets the [Definition of Done](#definition-of-done)
@@ -170,12 +170,24 @@ to its size.
 | 2.3  | Error model: `GpuError` → `BackendUnavailableError`, `CompileError` (with log), `LaunchError`, `DisposedError`, `UnsupportedKernelLanguageError`, `DeviceLostError`, `TimeoutError`                 | `src/errors/`               | One test per error class: code, API name, message, `cause` chain, `instanceof`. Argument errors stay standard (`RangeError`, `TypeError`), and abort uses the standard `DOMException` named `AbortError`; all three stay outside `GpuError` | S    | -   | core  | done   |
 | 2.4  | Pure helpers: `Dim3` normalization, launch-config validation, kernel-arg typing (`i32`/`u32`/`f32`/`f64`/`u64`/buffer)                                                                              | `src/launch/`               | Property-based tests (10.3) for invariants and bounds; example tests for every rejected input                                                                                                                                               | M    | -   | core  | done   |
 | 2.5  | `BackendRegistry`: register, priority, `CUDA_TS_BACKEND` override, lazy `isAvailable()` with reasons                                                                                                | `src/registry/`             | Tests with fake backends: priority, override, invalid override, all unavailable, `isAvailable()` throwing is recorded as a reason                                                                                                           | M    | -   | core  | done   |
-| 2.6  | Shared backend test suite (runs against every available backend)                                                                                                                                    | `packages/test-kit`         | Covers every behavior in the backend contract's shared-suite list; developed against 2.7 (delivered together with it)                                                                                                                       | L    | -   | core  | todo   |
-| 2.7  | Fake in-memory backend (CPU) for unit tests of core and the umbrella package                                                                                                                        | `packages/test-kit`         | Passes 2.6 in every PR (kernels limited to built-ins); delivered together with 2.6                                                                                                                                                          | M    | -   | core  | todo   |
+| 2.6  | Shared backend test suite (runs against every available backend)                                                                                                                                    | `packages/test-kit`         | Covers every behavior in the backend contract's shared-suite list; developed against 2.7 (delivered together with it)                                                                                                                       | L    | -   | core  | doing  |
+| 2.7  | Fake in-memory backend (CPU) for unit tests of core and the umbrella package                                                                                                                        | `packages/test-kit`         | Passes 2.6 in every PR (kernels limited to built-ins); delivered together with 2.6                                                                                                                                                          | M    | -   | core  | done   |
 | 2.8  | Hardware-gated test helpers (`hasCuda()`, `hasMetal()`, `describe.runIf`) built on backend `isAvailable()` (moved from 1.9)                                                                         | `packages/test-kit`         | GPU tests skip with a reason without a GPU; helpers have their own unit tests; W3's inline gate replaced by them                                                                                                                            | S    | -   | core  | todo   |
 | 2.9  | Waits can be cancelled and time out: `AbortSignal` and `timeoutMs` (`WaitOptions`) on `synchronize`, `read`, `write` and `compile`                                                                  | contracts + test-kit        | Shared-suite cases: abort rejects with a `DOMException` named `AbortError`, timeout rejects with `TimeoutError`, and the GPU work's resources stay valid until it actually completes                                                        | M    | -   | core  | todo   |
 | 2.10 | Device-failure model: a failed device rejects every pending wait with `DeviceLostError`, refuses new work, and recovers only through an explicit `device.reset()`; `device.state` is `ok` or `lost` | contracts + test-kit        | Shared-suite cases with the fake backend injecting a device failure; `dispose()` still never throws on a lost device                                                                                                                        | M    | -   | core  | todo   |
 | 2.11 | Deferred release in `NativeResource`: `dispose()` queues the native release until the event recorded after the resource's last use completes (ADR 0009)                                             | `src/lifecycle/` + test-kit | Shared-suite cases: dispose during in-flight work, dispose of a buffer used on two streams, dispose after abort, dispose on a lost device. None blocks or throws, and results of in-flight work stay correct                                | M    | -   | core  | todo   |
+
+Progress notes:
+
+- **2.6** (`doing`): `describeBackendSuite` covers every shared-suite item whose
+  contract API exists, runs against the fake in every PR and against Metal on
+  Apple Silicon ([how it runs](../architecture/backend-contract.md#how-the-suite-runs)).
+  Remaining: the events cases (need `GpuEvent`, 2.1) and the device-failure and
+  lost-device dispose cases (need `state`/`reset()`, 2.10), registered as `it.todo`.
+  The contract gaps the Metal run exposed are listed in the
+  [backend contract](../architecture/backend-contract.md#contract-gaps-the-suite-exposed-wbs-26-2026-12-10).
+- **2.7** (`done`): `FakeBackend` in `packages/test-kit/src/fake/`; device-failure
+  injection is added with 2.10.
 
 ## 3.0 CUDA backend: `@cuda-typescript/cuda-bindings`, `@cuda-typescript/cuda` (M2)
 
@@ -291,6 +303,15 @@ including shared-suite cases behind its capability flag.
 | 10.15 | Hardware adapter coverage convention: `*.native.ts` excluded from the PR gate; `pnpm test:hw:metal` / `test:hw:cuda` include them  | `vitest.config.ts`, docs             | Implemented and documented; verified with the first real `*.native.ts` (W2) in both modes                                                                                                                                                                      | S    | -      | maint       | done   |
 | 10.16 | Check whether GitHub-hosted macOS runners can run Metal compute                                                                    | `docs/research/` note                | Probe job result recorded; testing guide's hardware matrix updated                                                                                                                                                                                             | S    | -      | metal       | done   |
 | 10.17 | Strip the dev-only `@cuda-typescript/source` condition from published `exports` (it points at `src/`, which is not in the tarball) | `publishConfig.exports` or pack step | Packed manifests have no `@cuda-typescript/source` condition; `exportTargets` in `scripts/test-packaging` stops exempting `SOURCE_CONDITION`, so 10.11 checks every target                                                                                     | S    | -      | maint       | todo   |
+
+Progress notes:
+
+- **10.2** (`doing`): the Vitest typecheck setup has landed: `typecheck.enabled`
+  in the root `vitest.config.ts`, with `tsconfig: './test/tsconfig.json'` per
+  package, so every `*.test-d.ts` (core, metal) is type-checked in every PR.
+  Undecided: the "disposed handles typed `never`" criterion. The backend contract
+  argues against it (`DisposedError` is the guard); keeping or dropping the
+  criterion needs a decision before 10.2 can be `done`.
 
 ## Critical path
 

@@ -50,6 +50,12 @@ pnpm test:hw:metal     # builds the addon, then runs every test with hardware co
 The output is `native/build/Release/metal_addon.node` (git-ignored). Prebuilt
 binaries come with WBS 4.7.
 
+`test/shared-suite.test.ts` runs the shared backend suite (WBS 2.6) against the
+real addon. It passes on Apple Silicon except for one known gap, run as expected
+failures until WBS 2.9: `WaitOptions` (`signal`, `timeoutMs`) are accepted but
+ignored. Its failed-release cases wrap the addon (`test/support/release-faults.ts`)
+so the next `release` fails.
+
 ## Layout
 
 | Path                             | What it is                                                                                           |

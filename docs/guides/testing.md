@@ -158,6 +158,30 @@ to make any call fail with any native code, then assert:
 
 This is how CUDA backend logic is tested on machines without an NVIDIA GPU.
 
+## Shared backend suite
+
+Behavior every backend must share is tested once, by `describeBackendSuite` in
+`packages/test-kit` (WBS 2.6). A backend package runs it from its own test file,
+passing a harness that creates the backend (the test-kit never imports a
+backend):
+
+| Backend        | Test file                                           | Runs                                                        |
+| -------------- | --------------------------------------------------- | ----------------------------------------------------------- |
+| `FakeBackend`  | `packages/test-kit/test/fake-backend.suite.test.ts` | every PR, every OS                                          |
+| `MetalBackend` | `packages/metal/test/shared-suite.test.ts`          | where Metal is available; `pnpm test:hw:metal` fails if not |
+| `CudaBackend`  | to be added with WBS 3.6                            | NVIDIA hosts                                                |
+
+A feature a backend doesn't implement yet goes in the harness's `gaps` with its
+follow-up. Its cases still run, as expected failures, so the run turns red once
+the feature works and the gap entry must be deleted. Don't skip or weaken a case
+to make a backend pass; record the gap instead. What the suite covers, and the
+gaps it has found, are in the
+[backend contract](../architecture/backend-contract.md#how-the-suite-runs).
+
+To test core or the umbrella package without a GPU, use `FakeBackend` from the
+test-kit (WBS 2.7). It passes the shared suite, runs only the suite's built-in
+kernels, and can inject a release failure (`failNextRelease`).
+
 ## Hardware gating
 
 Tests that need a GPU **skip** when the hardware is missing. They never fail

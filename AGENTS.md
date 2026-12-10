@@ -40,16 +40,16 @@ pnpm changeset                                  # record a package change
 
 ## Package map
 
-| Package                    | Role                                                                                              |
-| -------------------------- | ------------------------------------------------------------------------------------------------- |
-| `packages/core`            | Contracts, `NativeResource` lifecycle, errors, registry. No native code; never imports a backend. |
-| `packages/cuda-bindings`   | Runtime discovery + koffi FFI bindings: CUDA Driver API, NVRTC                                    |
-| `packages/cuda`            | `CudaBackend` implementing core                                                                   |
-| `packages/metal`           | `MetalBackend` + Objective-C++ N-API addon in `native/`                                           |
-| `packages/cuda-typescript` | Umbrella: re-exports core, registers available backends                                           |
-| `packages/test-kit`        | Private, test-only: shared backend suite, fakes for fault injection, hardware gating (scaffold)   |
-| `scripts/check-links`      | Private repo script (`pnpm check:links`): checks relative Markdown links and anchors              |
-| `scripts/test-packaging`   | Private repo script (`pnpm test:packaging`): packs, lints, installs and imports each package      |
+| Package                    | Role                                                                                               |
+| -------------------------- | -------------------------------------------------------------------------------------------------- |
+| `packages/core`            | Contracts, `NativeResource` lifecycle, errors, registry. No native code; never imports a backend.  |
+| `packages/cuda-bindings`   | Runtime discovery + koffi FFI bindings: CUDA Driver API, NVRTC                                     |
+| `packages/cuda`            | `CudaBackend` implementing core                                                                    |
+| `packages/metal`           | `MetalBackend` + Objective-C++ N-API addon in `native/`                                            |
+| `packages/cuda-typescript` | Umbrella: re-exports core, registers available backends                                            |
+| `packages/test-kit`        | Private, test-only: shared backend suite, fake backend, fakes for fault injection, hardware gating |
+| `scripts/check-links`      | Private repo script (`pnpm check:links`): checks relative Markdown links and anchors               |
+| `scripts/test-packaging`   | Private repo script (`pnpm test:packaging`): packs, lints, installs and imports each package       |
 
 Workspace packages resolve each other from `src/` through the
 `@cuda-typescript/source` export condition (tests need no build).
