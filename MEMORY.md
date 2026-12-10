@@ -25,6 +25,7 @@ Lasting project knowledge: decisions, constraints, and gotchas that aren't obvio
   - `cuLaunchHostFunc` callbacks are not called after a context error, so a wait relying only on them hangs. Always keep an event-query error path (ADR 0009).
   - Async copies to and from pageable memory (any JS `ArrayBuffer`) can block the host; use pinned staging.
   - Contexts are current per thread; stream-ordered calls on explicit streams take the stream's context.
+- Metal (2026-12-09, WBS 10.16): GitHub-hosted macOS runners are not GPU-less. They expose an `Apple Paravirtual device` that runs compute, so `hasMetal()` is true in CI and Metal-gated tests run there; it lacks `apple6`+/`metal3`, so gate feature tests on `supportsFamily`. It is not real hardware for the Definition of Done ([note](docs/research/github-macos-metal.md)).
 - Metal: `makeCommandBuffer` blocks the calling thread when the queue's command buffers (default 64) are all in flight; apply back-pressure on the JS side.
 - Coverage: `*.native.ts` adapters are excluded from the PR gate; `pnpm test:hw:metal|cuda` (Vitest `--mode hw-<backend>`) covers only that backend's adapters.
 - ESLint's typed linting only sees files in a tsconfig: test folders need their own `tsconfig.json` extending `tsconfig.test.json`.

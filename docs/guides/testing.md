@@ -69,10 +69,10 @@ To force a backend locally, set `CUDA_TS_BACKEND=cuda|metal`.
 
 ## Hardware matrix
 
-| Backend | Verified on                                                 | CI                                                                                                  |
-| ------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Metal   | Apple M4 Pro, macOS, Node 26 (feasibility probe 2026-12-09) | GitHub macOS runners are VMs with limited Metal support; verify, or use a self-hosted Mac (WBS 9.3) |
-| CUDA    | not yet (open question Q1)                                  | needs a self-hosted NVIDIA runner (WBS 9.3)                                                         |
+| Backend | Verified on                                                 | CI                                                                                                                                                                                                                                                                                                                     |
+| ------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Metal   | Apple M4 Pro, macOS, Node 26 (feasibility probe 2026-12-09) | Every GitHub-hosted macOS runner (arm64 and Intel) exposes an `Apple Paravirtual device` that compiles MSL at runtime and runs compute correctly, but lacks `apple6`+/`metal3` and is not real hardware ([probe, 2026-12-09](../research/github-macos-metal.md)). Hardware sign-off needs a self-hosted Mac (WBS 9.3a) |
+| CUDA    | not yet (open question Q1)                                  | needs a self-hosted NVIDIA runner (WBS 9.3)                                                                                                                                                                                                                                                                            |
 
 Before marking a hardware task `done` in the WBS, record the GPU, OS, driver
 and Node version in the PR description.

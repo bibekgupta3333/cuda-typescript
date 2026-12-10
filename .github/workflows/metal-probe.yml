@@ -1,0 +1,39 @@
+name: Metal probe
+
+# WBS 10.16: can GitHub-hosted macOS runners run Metal compute?
+# Results: docs/research/github-macos-metal.md.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/metal-probe/**
+      - .github/workflows/metal-probe.yml
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: probe (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Standard (free) hosted macOS labels, per actions/runner-images (2026-12):
+        # macos-latest = macos-26 arm64; macos-15 arm64; *-intel are x64.
+        # The -large / -xlarge labels are paid larger runners and are not probed.
+        runner: [macos-latest, macos-26, macos-15, macos-26-intel, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Host
+        run: |
+          sw_vers
+          uname -m
+          xcode-select -p
+          swift --version
+          sysctl -n machdep.cpu.brand_string
+          system_profiler SPDisplaysDataType || true
+      - name: Metal compute probe
+        run: time swift scripts/metal-probe/probe.swift
