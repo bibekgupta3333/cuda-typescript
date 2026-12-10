@@ -26,6 +26,7 @@
     "@cuda-typescript/core": "workspace:*"
   },
   "devDependencies": {
+    "@cuda-typescript/test-kit": "workspace:*",
     "node-addon-api": "8.9.2",
     "node-gyp": "13.1.0"
   }
