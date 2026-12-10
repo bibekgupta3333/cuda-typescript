@@ -24,7 +24,8 @@ Use Node 26 via fnm (`fnm use` reads `.node-version`) and pnpm.
 
 ```sh
 pnpm install
-pnpm check                                      # format check + lint + build + test (what CI runs)
+pnpm check                                      # format check + link check + lint + build + test (what CI runs)
+pnpm check:links                                # relative Markdown links and #anchors resolve
 pnpm build                                      # tsc -b, dependency order
 pnpm build:native                               # Metal addon (macOS only; install never compiles it)
 pnpm test                                       # all Vitest projects
@@ -46,6 +47,7 @@ pnpm changeset                                  # record a package change
 | `packages/metal`           | `MetalBackend` + Objective-C++ N-API addon in `native/`                                           |
 | `packages/cuda-typescript` | Umbrella: re-exports core, registers available backends                                           |
 | `packages/test-kit`        | Private, test-only: shared backend suite, fakes for fault injection, hardware gating (scaffold)   |
+| `scripts/check-links`      | Private repo script (`pnpm check:links`): checks relative Markdown links and anchors              |
 
 Workspace packages resolve each other from `src/` through the
 `@cuda-typescript/source` export condition (tests need no build).

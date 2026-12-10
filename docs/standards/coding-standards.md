@@ -68,6 +68,10 @@ functions where something is a **transformation**. Choose by what the code is:
   internal.
 - Import types with `import type` (lint rule); use `.js` extensions in relative
   imports (NodeNext).
+- Exception: `scripts/` are not built. Node runs their `.ts` files directly by
+  type stripping, so relative imports use `.ts` extensions and only erasable
+  syntax is allowed (no enums, namespaces or parameter properties). Their
+  `tsconfig.json` sets `allowImportingTsExtensions` and `erasableSyntaxOnly`.
 
 ## Errors and lifecycle
 

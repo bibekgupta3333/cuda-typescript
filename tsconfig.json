@@ -6,6 +6,7 @@
     { "path": "packages/cuda" },
     { "path": "packages/metal" },
     { "path": "packages/cuda-typescript" },
-    { "path": "packages/test-kit" }
+    { "path": "packages/test-kit" },
+    { "path": "scripts/check-links" }
   ]
 }

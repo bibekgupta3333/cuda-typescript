@@ -16,7 +16,7 @@
 cd cuda-typescript
 fnm use            # Node 26, from .node-version
 pnpm install
-pnpm check         # format check, lint, build, test
+pnpm check         # format check, link check, lint, build, test
 ```
 
 On macOS, build the Metal addon to run the Metal hardware tests (they skip without it):
@@ -31,20 +31,21 @@ To switch Node automatically when you `cd` in, add `eval "$(fnm env --use-on-cd)
 
 ## Everyday commands
 
-| Command                                           | What it does                                            |
-| ------------------------------------------------- | ------------------------------------------------------- |
-| `pnpm build`                                      | `tsc -b`: builds every package in dependency order      |
-| `pnpm build:native`                               | Builds the Metal addon (macOS only)                     |
-| `pnpm test:hw:metal`                              | Builds the addon, then a hardware run with coverage     |
-| `pnpm test`                                       | All Vitest projects                                     |
-| `pnpm test:coverage`                              | Tests with coverage gates                               |
-| `pnpm vitest run --project @cuda-typescript/core` | Tests for one package                                   |
-| `pnpm vitest run packages/core/test/foo.test.ts`  | One test file                                           |
-| `pnpm vitest run -t "vectorAdd"`                  | Tests whose name matches                                |
-| `pnpm lint` / `pnpm lint:fix`                     | ESLint (type-aware)                                     |
-| `pnpm format`                                     | Prettier write                                          |
-| `pnpm check`                                      | What CI runs (format, lint, build, tests with coverage) |
-| `pnpm changeset`                                  | Record a change for the next release                    |
+| Command                                           | What it does                                               |
+| ------------------------------------------------- | ---------------------------------------------------------- |
+| `pnpm build`                                      | `tsc -b`: builds every package in dependency order         |
+| `pnpm build:native`                               | Builds the Metal addon (macOS only)                        |
+| `pnpm test:hw:metal`                              | Builds the addon, then a hardware run with coverage        |
+| `pnpm test`                                       | All Vitest projects                                        |
+| `pnpm test:coverage`                              | Tests with coverage gates                                  |
+| `pnpm vitest run --project @cuda-typescript/core` | Tests for one package                                      |
+| `pnpm vitest run packages/core/test/foo.test.ts`  | One test file                                              |
+| `pnpm vitest run -t "vectorAdd"`                  | Tests whose name matches                                   |
+| `pnpm lint` / `pnpm lint:fix`                     | ESLint (type-aware)                                        |
+| `pnpm format`                                     | Prettier write                                             |
+| `pnpm check:links`                                | Relative Markdown links and `#anchors` resolve             |
+| `pnpm check`                                      | What CI runs (format, links, lint, build, tests, coverage) |
+| `pnpm changeset`                                  | Record a change for the next release                       |
 
 ## Adding a package
 
@@ -62,6 +63,6 @@ packages/     publishable packages (see docs/architecture/overview.md)
 examples/     runnable examples (workspace packages, private)
 docs/         all project documentation (index: docs/README.md)
 agents/       agent roles and workflows (see AGENTS.md)
-scripts/      repository scripts (code generation, release helpers)
+scripts/      repository scripts, each a private workspace package run by Node directly (check-links)
 .changeset/   pending release notes
 ```

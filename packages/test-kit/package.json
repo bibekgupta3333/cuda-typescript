@@ -23,6 +23,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cuda-typescript/core": "workspace:*"
+    "@cuda-typescript/core": "workspace:*",
+    "fast-check": "4.11.0"
   }
 }

@@ -20,7 +20,9 @@ export abstract class Kernel extends NativeResource {
  * A scalar kernel argument. The `type` picks the exact width the kernel expects;
  * `u64` takes a `bigint` because a `number` can't hold every 64-bit value.
  *
- * @experimental Draft contract (WBS W1); value ranges are checked by WBS 2.4.
+ * `packKernelArgs` checks that the value fits the type.
+ *
+ * @experimental Draft contract (WBS W1).
  */
 export type ScalarArg =
   | { readonly type: 'i32' | 'u32' | 'f32' | 'f64'; readonly value: number }

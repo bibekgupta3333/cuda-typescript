@@ -12,3 +12,4 @@ export * from './contracts/index.js';
 export * from './errors/index.js';
 export * from './launch/index.js';
 export * from './lifecycle/index.js';
+export * from './registry/index.js';

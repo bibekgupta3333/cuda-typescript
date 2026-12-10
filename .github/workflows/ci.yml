@@ -15,7 +15,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # GPU-less runners: hardware-gated tests skip themselves (docs/guides/testing.md).
+        # No NVIDIA GPU on any runner, so CUDA-gated tests skip. macOS runners do expose a
+        # paravirtual Metal device that runs compute (docs/research/github-macos-metal.md),
+        # so Metal-gated tests run there once the backend exists (docs/guides/testing.md).
         os: [ubuntu-latest, macos-latest, windows-latest]
         node: [24, 26]
     steps:

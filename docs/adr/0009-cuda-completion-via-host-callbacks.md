@@ -141,14 +141,49 @@ Sources:
     installed NVRTC therefore needs a newer NVRTC; the getting-started guide
     (WBS 5.5) states this.
 
-**Metal mechanism (summary; WBS 4.2 and 4.5):**
+**Metal mechanism (WBS 4.2 and 4.5; verified by spike S2, see
+[the S2 note](../research/spike-metal-completion.md)):**
 
-- Completion handlers are registered before `commit`. They call a threadsafe
-  function in non-blocking mode, which is ref'd only while waits are pending.
-- The JS side applies back-pressure so `commandBuffer` never blocks.
+- Completion handlers are registered before `commit`. A handler copies a plain
+  completion record (status, error domain, code, message, encoder infos) and
+  posts it with a non-blocking threadsafe-function call. It never throws and never
+  touches JS. Measured: handler to Promise p50 about 7 µs and p99 about 14 µs on an idle queue.
+- **The post is guarded.** Node deletes a threadsafe function at environment
+  teardown whatever its thread count is. So every post from a Metal thread takes
+  a mutex and checks a flag that the threadsafe function's finalizer clears under
+  that mutex. The addon also pins itself with `dlopen(self, RTLD_NODELETE)`,
+  because Node unloads an addon when its last environment ends while Metal
+  still holds the handler blocks. S2 crashed 5 of 5 times without either fix
+  (worker terminated with work in flight) and 0 of 5 times with both.
+- **The threadsafe-function callback only queues records; waits settle in a
+  `setImmediate` drain.** Settling inside the callback let Node's dispatch loop
+  (up to 1,000 calls per wake-up) chain completions and new submissions, which
+  stalled timers about 11 ms. The drain kept the maximum at 1.5 to 2.9 ms. Throughput
+  was the same at 16 to 64 command buffers in flight and about 31% lower at 4.
+- **Recommended, not yet verified (WBS 4.5):** the threadsafe function is ref'd
+  only while at least one unsettled wait exists. In-flight work that nobody waits on, including work whose wait was
+  aborted or timed out, would then not keep the process alive. S2 refs while work
+  is in flight and only approximated this policy. What S2 did verify is that exit
+  with work in flight is safe.
+- The JS side applies back-pressure so `commandBuffer` never blocks. It holds a
+  slot per command buffer, up to the queue's explicit `maxCommandBufferCount`,
+  and returns the slot when the completion record reaches JS. A launch that has
+  to wait for a slot is queued in JS with strong references to its resources and
+  is encoded when a slot frees; `launch` itself stays synchronous.
+- Every N-API entry point runs inside `@autoreleasepool`. Node's main thread
+  never drains a pool, so an autoreleased `MTLBuffer` would otherwise leak
+  without `leaks` reporting it.
 - `MTLCommandBufferError` codes map to `MetalError` with the code. The codes
   that mean the device or the work was lost (`accessRevoked`, `pageFault` and the
   system's own `timeout`) map to `DeviceLostError`; they never map to the user-facing `TimeoutError`.
+  - On Apple M4 Pro with macOS 26.4, out-of-bounds and wild accesses, purged
+    buffers and a 60 s kernel all completed without any error, so no code could be
+    produced from user code.
+  - The mapping is therefore tested through fault injection (WBS 10.5a).
+  - Whether the device stays usable after a real `pageFault` or `timeout` is
+    still unknown, so the conservative mapping stays.
+- No compute watchdog fired within 60 s. A runaway kernel is bounded only by
+  the wait's `timeoutMs`; the work itself keeps running.
 - `device.reset()` on Metal releases the lost device's command queue and
   pipeline caches, then re-acquires the `MTLDevice`.
 

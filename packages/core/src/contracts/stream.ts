@@ -18,11 +18,13 @@ export abstract class Stream extends NativeResource {
 
   /**
    * Enqueues a kernel launch and returns without waiting for it. Backends validate
-   * `config` with `normalizeLaunchConfig`.
+   * `config` with `normalizeLaunchConfig` against the device and kernel limits, and
+   * `args` with `packKernelArgs`.
    *
    * @param args - Kernel arguments in the order of the kernel's parameters.
    * @throws {@link DisposedError} if the stream, the kernel or a buffer argument has been disposed.
-   * @throws TypeError or RangeError if `config` is invalid.
+   * @throws TypeError or RangeError if `config` is invalid or exceeds a limit, or an
+   *   argument is invalid or out of range for its type.
    * @throws {@link LaunchError} if the backend rejects the launch.
    */
   public abstract launch(kernel: Kernel, config: LaunchConfig, ...args: KernelArg[]): void;

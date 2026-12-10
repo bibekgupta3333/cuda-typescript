@@ -15,7 +15,9 @@ export interface GpuErrorOptions {
  * standard `DOMException` named `AbortError`; none of them extend this class.
  */
 export class GpuError extends Error {
+  /** The native status code, unchanged (for example `'CUDA_ERROR_OUT_OF_MEMORY'` or `2`). */
   public readonly code: string | number | undefined;
+  /** The native or public API call that failed, for example `cuMemAlloc`. */
   public readonly api: string | undefined;
 
   constructor(message: string, options: GpuErrorOptions = {}) {

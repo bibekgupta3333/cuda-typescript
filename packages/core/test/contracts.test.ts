@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 
 import {
   type Backend,
@@ -38,6 +38,12 @@ describe('Backend.device', () => {
   const devices = [new FakeDevice(), new FakeDevice()];
   const backend = new FakeBackend(devices);
 
+  afterAll(() => {
+    devices.forEach((device) => {
+      device.dispose();
+    });
+  });
+
   it('returns the device at each ordinal', () => {
     expect(backend.device(0)).toBe(devices[0]);
     expect(backend.device(1)).toBe(devices[1]);
@@ -65,7 +71,7 @@ describe('draft contracts', () => {
 
     const n = 1000;
     const bytes = n * Float32Array.BYTES_PER_ELEMENT;
-    const device = backend.device(0);
+    using device = backend.device(0);
     using stream = device.createStream();
     using a = device.allocate(bytes);
     using b = device.allocate(bytes);
@@ -93,7 +99,7 @@ describe('draft contracts', () => {
   });
 
   it('passes the program source lookup error through compile()', async () => {
-    const device = new FakeDevice();
+    using device = new FakeDevice();
     await expect(
       device.compile(new Program({ cuda: 'x' }, { entryPoint: 'vectorAdd' })),
     ).rejects.toThrow(UnsupportedKernelLanguageError);
