@@ -2,7 +2,9 @@ import type { Device } from './device.js';
 import type { KernelLanguage } from './program.js';
 
 /**
- * Names of the backends this library ships.
+ * Names of the backends this library ships. {@link Backend.name} is a `string`, so
+ * other backends (test fakes, third-party backends) can register their own names;
+ * the shipped backends use these values.
  *
  * @experimental Draft contract (WBS W1).
  */
@@ -23,8 +25,11 @@ export type Availability =
  * @experimental Draft contract (WBS W1); finalized in WBS 2.1.
  */
 export abstract class Backend {
-  /** The backend's name, as used by `CUDA_TS_BACKEND` (WBS 2.5). */
-  public abstract readonly name: BackendName;
+  /**
+   * The backend's unique name: its key in the `BackendRegistry` and the value
+   * `CUDA_TS_BACKEND` selects. Shipped backends use a {@link BackendName}.
+   */
+  public abstract readonly name: string;
   /** The kernel language this backend compiles; picks the source from a `Program`. */
   public abstract readonly kernelLanguage: KernelLanguage;
 
