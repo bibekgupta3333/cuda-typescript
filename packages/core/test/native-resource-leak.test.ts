@@ -47,9 +47,13 @@ const leakWarnings = (warnings: readonly unknown[], kind: string): GpuResourceWa
 
 /**
  * Abandons an undisposed sentinel next to `refs`, then forces GC until every probe
- * is collected and the sentinel's leak warning has arrived. Finalizers for one GC
- * run in the same cleanup task, so a missing warning for another probe afterwards
- * means none was emitted, not that it is late.
+ * is collected and the sentinel's leak warning has arrived.
+ *
+ * Every resource shares one `FinalizationRegistry`, and that registry's cleanup
+ * task handles all of its cleared cells. So once the sentinel's warning has arrived
+ * and every probe is collected, a missing warning for another probe means none was
+ * emitted, not that it is late. Not verified against V8 documentation: this relies
+ * on observed V8 behavior and on the probes being cleared no later than the sentinel.
  */
 const collect = async (
   warnings: () => readonly unknown[],
