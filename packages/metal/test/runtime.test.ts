@@ -147,6 +147,38 @@ describe('RetainedHandle', () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
+  it('releaseOrWarn reports a failed release as a warning instead of throwing', () => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
+    const cause = new Error('native');
+    const release = vi.fn(() => {
+      throw cause;
+    });
+    const handle = new RetainedHandle(7, 'Device', release);
+    expect(() => {
+      handle.releaseOrWarn();
+    }).not.toThrow();
+    handle.releaseOrWarn();
+    handle.release();
+    expect(release).toHaveBeenCalledOnce();
+    const [warning] = warn.mock.calls[0] ?? [];
+    expect(warning).toMatchObject({
+      code: 'GPU_RESOURCE_RELEASE_FAILED',
+      resource: 'Device',
+      message: 'Device release failed: native',
+      cause,
+    });
+  });
+
+  it('releaseOrWarn defers while held, like release', () => {
+    const release = vi.fn();
+    const handle = new RetainedHandle(7, 'Buffer', release);
+    handle.hold();
+    handle.releaseOrWarn();
+    expect(release).not.toHaveBeenCalled();
+    handle.unhold();
+    expect(release).toHaveBeenCalledExactlyOnceWith(7);
+  });
+
   it('reports a deferred release failure as a warning', () => {
     const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
     const cause = new Error('native');
@@ -188,6 +220,63 @@ describe('CompletionDispatcher', () => {
     dispatcher.receive(record(1));
     dispatcher.receive(record(2));
     expect(schedule).toHaveBeenCalledOnce();
+  });
+
+  it('runs every handler of a batch when one throws, then rethrows its error', () => {
+    const drains: (() => void)[] = [];
+    const dispatcher = new CompletionDispatcher({ setKeepAlive: vi.fn() }, (scheduled) => {
+      drains.push(scheduled);
+    });
+    const drain = (): void => {
+      drains.shift()?.();
+    };
+    const handled: number[] = [];
+    const boom = new Error('boom');
+    const first = dispatcher.expect(() => {
+      throw boom;
+    });
+    const second = dispatcher.expect((r) => handled.push(r.id));
+    dispatcher.receive(record(first));
+    dispatcher.receive(record(second));
+    expect(drain).toThrow(boom);
+    expect(handled).toEqual([second]);
+    expect(dispatcher.pending).toBe(0);
+    // The failed drain doesn't block the next batch.
+    const third = dispatcher.expect((r) => handled.push(r.id));
+    dispatcher.receive(record(third));
+    expect(drains).toHaveLength(1);
+    drain();
+    expect(handled).toEqual([second, third]);
+  });
+
+  it('rethrows several handler errors as one AggregateError', () => {
+    const drains: (() => void)[] = [];
+    const dispatcher = new CompletionDispatcher({ setKeepAlive: vi.fn() }, (scheduled) => {
+      drains.push(scheduled);
+    });
+    const drain = (): void => {
+      drains.shift()?.();
+    };
+    const errors = [new Error('a'), new Error('b')];
+    const ids = errors.map((error) =>
+      dispatcher.expect(() => {
+        throw error;
+      }),
+    );
+    for (const id of ids) dispatcher.receive(record(id));
+    const thrown = (() => {
+      try {
+        drain();
+      } catch (error) {
+        return error;
+      }
+      return undefined;
+    })();
+    expect(thrown).toBeInstanceOf(AggregateError);
+    expect(thrown).toMatchObject({
+      errors,
+      message: '2 Metal completion handlers threw',
+    });
   });
 
   it('warns about, and drops, a record nobody expects', async () => {

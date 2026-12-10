@@ -89,5 +89,13 @@ These follow spike S2 ([results](../../docs/research/spike-metal-completion.md),
 - **Errors:** native errors carry `api`, `code` and (for `NSError`) `domain`. They
   become `MetalError`, `CompileError` (with the compiler log) or `LaunchError`.
   Command-buffer `timeout`, `pageFault`, `accessRevoked` and `deviceRemoved`
-  become `DeviceLostError`. The full mapping and its fault-injection tests are WBS
-  4.5 and 10.5a.
+  become `DeviceLostError`. The full mapping is WBS 4.5.
+- **Fault injection (WBS 10.5a):** `test/support/fake-metal-native.ts` is an
+  in-memory addon that can fail any call with any code (on the test-kit `FaultPlan`
+  and `HandleLedger`, [ADR 0010](../../docs/adr/0010-fault-injection-harness-placement.md))
+  and post any completion record. Every failure the backend handles has a test, and
+  `test/fault-injection.test.ts` fails each native call of a vectorAdd round trip in
+  turn and checks that no handle leaks ([testing guide](../../docs/guides/testing.md#fault-injection)).
+- **Lost completions:** the completed handler uses a record allocated before
+  `commit`, so it can't lose one to out-of-memory. A completion that never arrives
+  would leave its wait pending: nothing times waits out until WBS 2.9.

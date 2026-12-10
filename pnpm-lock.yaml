@@ -65,6 +65,10 @@ importers:
       koffi:
         specifier: 3.5.0
         version: 3.5.0
+    devDependencies:
+      '@cuda-typescript/test-kit':
+        specifier: workspace:*
+        version: link:../test-kit
 
   packages/cuda-typescript:
     dependencies:
@@ -87,6 +91,9 @@ importers:
         specifier: workspace:*
         version: link:../core
     devDependencies:
+      '@cuda-typescript/test-kit':
+        specifier: workspace:*
+        version: link:../test-kit
       node-addon-api:
         specifier: 8.9.2
         version: 8.9.2

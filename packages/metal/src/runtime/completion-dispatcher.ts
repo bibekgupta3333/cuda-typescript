@@ -1,3 +1,4 @@
+import { toMetalError } from '../errors/native-errors.js';
 import type { CompletionRecord, MetalNative } from '../native/metal-native-api.js';
 
 /** Schedules the drain; `setImmediate` in production (the check phase, after I/O). */
@@ -18,6 +19,8 @@ const scheduleImmediate: DrainScheduler = (drain) => {
  * - The completion channel is ref'd only while at least one wait is pending
  *   ({@link CompletionDispatcher.keepAliveWhile}), so in-flight work nobody waits on never
  *   keeps the process alive.
+ * - A completion that never arrives leaves its handler registered and its wait pending:
+ *   nothing times it out before `WaitOptions` are honored (WBS 2.9).
  */
 export class CompletionDispatcher {
   readonly #native: Pick<MetalNative, 'setKeepAlive'>;
@@ -70,22 +73,50 @@ export class CompletionDispatcher {
   /**
    * Resolves or rejects like `wait`, keeping the process alive meanwhile: the
    * completion channel is ref'd while at least one such wait is pending.
+   *
+   * @throws `MetalError` (as a rejection) if the channel can't be ref'd; nothing
+   *   is waited for then. A failure to unref it afterwards doesn't change the result:
+   *   the `MetalError` is emitted as a process warning instead.
    */
   public async keepAliveWhile<T>(wait: Promise<T>): Promise<T> {
-    if (this.#waits === 0) this.#native.setKeepAlive(true);
+    if (this.#waits === 0) this.#ref();
     this.#waits += 1;
     try {
       return await wait;
     } finally {
       this.#waits -= 1;
-      if (this.#waits === 0) this.#native.setKeepAlive(false);
+      if (this.#waits === 0) this.#unref();
     }
   }
 
+  #ref(): void {
+    try {
+      this.#native.setKeepAlive(true);
+    } catch (error) {
+      throw toMetalError(error, 'setKeepAlive');
+    }
+  }
+
+  #unref(): void {
+    try {
+      this.#native.setKeepAlive(false);
+    } catch (error) {
+      // The wait has settled and its result stands; the channel may still keep the
+      // process alive, which the warning (the MetalError itself) explains.
+      process.emitWarning(toMetalError(error, 'setKeepAlive'));
+    }
+  }
+
+  /**
+   * Runs the handler of every queued record. A handler that throws doesn't stop the
+   * batch: the others still run, then the error (an `AggregateError` if several
+   * handlers threw) is rethrown, so it surfaces as an uncaught exception, never lost.
+   */
   #drain(): void {
     this.#drainScheduled = false;
     const records = this.#ready;
     this.#ready = [];
+    const failures: unknown[] = [];
     for (const record of records) {
       const handler = this.#handlers.get(record.id);
       if (handler === undefined) {
@@ -96,7 +127,18 @@ export class CompletionDispatcher {
         continue;
       }
       this.#handlers.delete(record.id);
-      handler(record);
+      try {
+        handler(record);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) {
+      throw new AggregateError(
+        failures,
+        `${String(failures.length)} Metal completion handlers threw`,
+      );
     }
   }
 }

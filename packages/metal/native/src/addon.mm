@@ -34,6 +34,16 @@ namespace {
 constexpr uint32_t kMaxKernelArguments = 31;
 constexpr size_t kMaxInlineBytes = 4096;
 
+// Whether `number` is an integer in [min, max] (finite, no fraction).
+bool IsIntegerIn(double number, double min, double max) {
+  return std::isfinite(number) && std::floor(number) == number && number >= min && number <= max;
+}
+
+// Whether `value` is a handle: an integer in [1, UINT32_MAX], as Args::Handle requires.
+bool IsHandle(Napi::Value value) {
+  return value.IsNumber() && IsIntegerIn(value.As<Napi::Number>().DoubleValue(), 1, UINT32_MAX);
+}
+
 // Reads and type-checks JS arguments. The first mismatch throws a JS error; later
 // reads return defaults, and the caller returns once it sees !Ok().
 class Args {
@@ -46,9 +56,7 @@ class Args {
     Napi::Value value = info_[index];
     if (!value.IsNumber()) return Fail(index, "a number"), 0;
     double number = value.As<Napi::Number>().DoubleValue();
-    if (!std::isfinite(number) || std::floor(number) != number || number < min || number > max) {
-      return Fail(index, "an integer in range"), 0;
-    }
+    if (!IsIntegerIn(number, min, max)) return Fail(index, "an integer in range"), 0;
     return number;
   }
 
@@ -373,7 +381,20 @@ class MetalAddon : public Napi::Addon<MetalAddon> {
       MTLSize blockSize;
       if (!ReadSize(env, kApi, grid, "grid", &gridSize)) return env.Undefined();
       if (!ReadSize(env, kApi, block, "block", &blockSize)) return env.Undefined();
-      // Exceeding these limits is undefined behavior in Metal; refuse instead.
+      // Exceeding these limits is undefined behavior in Metal; refuse instead. Each
+      // dimension is checked first: the device limit (1024 on Apple GPUs) keeps the
+      // product below 2^32, where three 32-bit dimensions could wrap a 64-bit product.
+      MTLSize maxBlock = queue.device.maxThreadsPerThreadgroup;
+      const NSUInteger blockDims[3] = {blockSize.width, blockSize.height, blockSize.depth};
+      const NSUInteger maxDims[3] = {maxBlock.width, maxBlock.height, maxBlock.depth};
+      for (int axis = 0; axis < 3; axis++) {
+        if (blockDims[axis] > maxDims[axis]) {
+          return ThrowError(env, kApi, kOutOfRange,
+                            "block[" + std::to_string(axis) +
+                                "] exceeds the device's maxThreadsPerThreadgroup (" +
+                                std::to_string(maxDims[axis]) + ")");
+        }
+      }
       if (blockSize.width * blockSize.height * blockSize.depth > pipeline.maxTotalThreadsPerThreadgroup) {
         return ThrowError(env, kApi, kOutOfRange,
                           "block exceeds the pipeline's maxTotalThreadsPerThreadgroup (" +
@@ -403,13 +424,24 @@ class MetalAddon : public Napi::Addon<MetalAddon> {
           }
           continue;
         }
-        if (!value.IsNumber()) {
+        // Integer-checked like Args::Handle: Uint32Value() would truncate 1.5 to 1 and
+        // wrap -1 to a valid-looking handle.
+        if (!IsHandle(value)) {
           return ThrowError(env, kApi, kInvalidArgument,
-                            "argument " + std::to_string(i) + " must be a buffer handle or a Uint8Array");
+                            "argument " + std::to_string(i) +
+                                " must be a buffer handle (an integer from 1 to 2^32 - 1) or a Uint8Array");
         }
         buffers[i] = Lookup(env, kApi, value.As<Napi::Number>().Uint32Value(), HandleKind::Buffer);
         if (buffers[i] == nil) return env.Undefined();
       }
+
+      // The completion record is allocated here, before anything is encoded, so the
+      // completed handler never allocates: running out of memory fails this call
+      // instead of losing a completion. A lost completion would leave its wait pending
+      // forever, because nothing times waits out before WBS 2.9.
+      std::unique_ptr<CompletionRecord> pendingRecord(new (std::nothrow) CompletionRecord());
+      if (pendingRecord == nullptr) return ThrowError(env, kApi, kNilResult, "out of memory for the completion record");
+      pendingRecord->id = submissionId;
 
       // Retained references (the default): the command buffer keeps every encoded
       // buffer and the pipeline alive until it completes, so JS may release handles early.
@@ -433,13 +465,17 @@ class MetalAddon : public Napi::Addon<MetalAddon> {
       [encoder dispatchThreadgroups:gridSize threadsPerThreadgroup:blockSize];
       [encoder endEncoding];
 
-      // Added before commit. Runs on a Metal thread: copies plain data, posts it without
-      // blocking, never throws and never touches JS.
+      // Added before commit. Runs on a Metal thread, exactly once: fills the record it
+      // owns with plain data, posts it without blocking, never throws and never touches
+      // JS; it allocates no record of its own, so it can't lose one to out-of-memory.
+      // The queue is unbounded, so a post fails when the threadsafe function is closing
+      // (environment teardown), when nobody is left to wait; the record is freed then.
+      // Had commit raised, the handler would never run and the record would leak,
+      // which is preferred to freeing memory a handler might still use.
       std::shared_ptr<CompletionChannel> channel = channel_;
+      CompletionRecord* owned = pendingRecord.release();
       [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> done) {
-        auto* record = new (std::nothrow) CompletionRecord();
-        if (record == nullptr) return;  // out of memory: the wait is left to its timeout
-        record->id = submissionId;
+        CompletionRecord* record = owned;
         record->status = static_cast<int64_t>(done.status);
         record->gpuStartTime = done.GPUStartTime;
         record->gpuEndTime = done.GPUEndTime;
@@ -449,7 +485,7 @@ class MetalAddon : public Napi::Addon<MetalAddon> {
           CopyUtf8(record->errorDomain, sizeof record->errorDomain, error.domain);
           CopyUtf8(record->errorMessage, sizeof record->errorMessage, error.localizedDescription);
         }
-        if (channel->Post(record) != napi_ok) delete record;  // environment gone: drop it
+        if (channel->Post(record) != napi_ok) delete record;
       }];
       [commandBuffer commit];
       return env.Undefined();
@@ -492,7 +528,7 @@ class MetalAddon : public Napi::Addon<MetalAddon> {
     for (uint32_t i = 0; ok && i < 3; i++) {
       Napi::Value value = dims.Get(i);
       double number = value.IsNumber() ? value.As<Napi::Number>().DoubleValue() : 0;
-      ok = std::isfinite(number) && std::floor(number) == number && number >= 1 && number <= UINT32_MAX;
+      ok = IsIntegerIn(number, 1, UINT32_MAX);
       values[i] = static_cast<NSUInteger>(number);
     }
     if (!ok) {

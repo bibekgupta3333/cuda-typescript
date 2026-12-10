@@ -25,9 +25,10 @@ in [`src/native/metal-native-api.ts`](../src/native/metal-native-api.ts). Keep t
    when its last environment ends (worker exit), while Metal still holds our
    completed-handler blocks.
 3. Completed handlers are added before `commit`. They copy plain data into a
-   `CompletionRecord` and post it through `CompletionChannel::Post`, which takes the
-   mutex and checks the alive flag the finalizer clears. They never throw and never
-   touch JS.
+   `CompletionRecord` allocated by `dispatch` before encoding (so the handler can't
+   lose it to out-of-memory) and post it through `CompletionChannel::Post`, which
+   takes the mutex and checks the alive flag the finalizer clears. They never throw
+   and never touch JS.
 4. Errors are pending JS exceptions (`NAPI_DISABLE_CPP_EXCEPTIONS`). A nil result
    without an `NSError` uses an `ERR_METAL_*` code from `native_error.h`, mirrored in
    `NATIVE_ERROR_CODES`.

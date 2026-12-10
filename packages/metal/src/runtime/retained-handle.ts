@@ -47,19 +47,18 @@ export class RetainedHandle {
   public unhold(): void {
     this.#holds -= 1;
     if (this.#holds > 0 || !this.#releaseRequested || this.#released) return;
-    try {
-      this.#releaseNow();
-    } catch (error) {
-      // Same report as a failed release in NativeResource.dispose(): native error as cause.
-      process.emitWarning(
-        new GpuResourceWarning(
-          'GPU_RESOURCE_RELEASE_FAILED',
-          this.#kind,
-          `${this.#kind} deferred release failed: ${error instanceof Error ? error.message : String(error)}`,
-          { cause: error },
-        ),
-      );
-    }
+    this.#releaseNowOrWarn('deferred release');
+  }
+
+  /**
+   * Releases the handle like {@link RetainedHandle.release}, but reports a failure as a
+   * `GPU_RESOURCE_RELEASE_FAILED` warning instead of throwing. For rollback paths,
+   * where a release failure must not replace the error being reported.
+   */
+  public releaseOrWarn(): void {
+    if (this.#releaseRequested) return;
+    this.#releaseRequested = true;
+    if (this.#holds === 0) this.#releaseNowOrWarn('release');
   }
 
   /**
@@ -71,6 +70,22 @@ export class RetainedHandle {
     if (this.#releaseRequested) return;
     this.#releaseRequested = true;
     if (this.#holds === 0) this.#releaseNow();
+  }
+
+  #releaseNowOrWarn(what: string): void {
+    try {
+      this.#releaseNow();
+    } catch (error) {
+      // Same report as a failed release in NativeResource.dispose(): native error as cause.
+      process.emitWarning(
+        new GpuResourceWarning(
+          'GPU_RESOURCE_RELEASE_FAILED',
+          this.#kind,
+          `${this.#kind} ${what} failed: ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        ),
+      );
+    }
   }
 
   #releaseNow(): void {
