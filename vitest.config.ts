@@ -29,7 +29,14 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['packages/*/src/**/*.ts'],
-      exclude: ['**/*.test.ts', '**/*.test-d.ts', '**/*.d.ts'],
+      // *.native.ts files are thin adapters over real native libraries (WBS 10.15).
+      // They need a GPU, so only hardware runs cover them.
+      exclude: [
+        '**/*.test.ts',
+        '**/*.test-d.ts',
+        '**/*.d.ts',
+        ...(process.env.CUDA_TS_HARDWARE_COVERAGE === '1' ? [] : ['**/*.native.ts']),
+      ],
       reporter: ['text-summary', 'html', 'lcov'],
       thresholds: {
         lines: 90,

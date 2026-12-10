@@ -28,8 +28,16 @@ The HTML coverage report is written to `coverage/index.html`.
 Thresholds live in `vitest.config.ts` and match the
 [coverage targets](../plan/wbs.md#coverage-targets). `pnpm check` fails if
 coverage drops below them. Don't lower a threshold to get a change through; add tests.
-Code that can only run on a GPU is covered by the hardware runs, and the
-PR gate covers everything else, which is why backends inject their native layer.
+Code that can only run on a GPU lives in thin `*.native.ts` adapter files. The
+PR gate excludes them, and hardware runs include them:
+
+```sh
+CUDA_TS_HARDWARE_COVERAGE=1 pnpm test:coverage
+```
+
+Keep logic out of `*.native.ts`. Everything else talks to the adapters through an
+injected interface, so fakes can test it in every PR. See the
+[WBS hardware adapter convention](../plan/wbs.md#coverage-targets).
 
 ## Fault injection
 
