@@ -26,9 +26,10 @@ Use Node 26 via fnm (`fnm use` reads `.node-version`) and pnpm.
 pnpm install
 pnpm check                                      # format check + lint + build + test (what CI runs)
 pnpm build                                      # tsc -b, dependency order
+pnpm build:native                               # Metal addon (macOS only; install never compiles it)
 pnpm test                                       # all Vitest projects
 pnpm test:coverage                              # with coverage gates (part of pnpm check)
-pnpm test:hw:metal                              # hardware run on Apple Silicon (also test:hw:cuda)
+pnpm test:hw:metal                              # builds the addon, hardware run on Apple Silicon (also test:hw:cuda)
 pnpm vitest run --project @cuda-typescript/core # one package
 pnpm vitest run path/to/file.test.ts -t "name"  # one file / one test
 pnpm lint:fix && pnpm format

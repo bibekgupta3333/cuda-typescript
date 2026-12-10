@@ -32,7 +32,9 @@ pnpm test:hw:cuda    # on an NVIDIA host: covers packages/cuda and cuda-bindings
 ```
 
 The scripts use Vitest's `--mode`, so they work the same in bash, cmd and
-PowerShell.
+PowerShell. `test:hw:metal` first builds the Metal addon (`pnpm build:native`). In
+a hardware run, a backend that isn't available fails the run instead of skipping
+its tests, because a skipped hardware test is not a pass.
 
 Keep logic out of `*.native.ts`. Everything else talks to the adapters through an
 injected interface, so fakes can test it in every PR. See the
@@ -78,10 +80,10 @@ To force a backend locally, set `CUDA_TS_BACKEND=cuda|metal`.
 
 ## Hardware matrix
 
-| Backend | Verified on                                                 | CI                                                                                                  |
-| ------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Metal   | Apple M4 Pro, macOS, Node 26 (feasibility probe 2026-12-09) | GitHub macOS runners are VMs with limited Metal support; verify, or use a self-hosted Mac (WBS 9.3) |
-| CUDA    | not yet (open question Q1)                                  | needs a self-hosted NVIDIA runner (WBS 9.3)                                                         |
+| Backend | Verified on                                                    | CI                                                                                                                                             |
+| ------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Metal   | Apple M4 Pro, macOS 26.4, Node 26 (W2 hardware run 2026-12-09) | macOS runners build the addon and run the Metal tests on their paravirtual device (WBS 10.16); it doesn't replace a recorded Apple Silicon run |
+| CUDA    | not yet (open question Q1)                                     | needs a self-hosted NVIDIA runner (WBS 9.3)                                                                                                    |
 
 Before marking a hardware task `done` in the WBS, record the GPU, OS, driver
 and Node version in the PR description.
