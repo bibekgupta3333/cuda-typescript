@@ -45,19 +45,24 @@ describe('GpuError', () => {
 
 const native = { code: 'CODE', api: 'api', cause: new Error('root') } as const;
 
-const subclasses: readonly (readonly [string, () => GpuError])[] = [
-  ['BackendUnavailableError', () => new BackendUnavailableError('none', native)],
-  ['CompileError', () => new CompileError('bad', native)],
-  ['LaunchError', () => new LaunchError('bad', native)],
-  ['DisposedError', () => new DisposedError('Buffer', native)],
-  ['UnsupportedKernelLanguageError', () => new UnsupportedKernelLanguageError('bad', native)],
-  ['DeviceLostError', () => new DeviceLostError('lost', native)],
-  ['TimeoutError', () => new TimeoutError(5, native)],
+const subclasses: readonly (readonly [string, string, () => GpuError])[] = [
+  ['BackendUnavailableError', 'none', () => new BackendUnavailableError('none', native)],
+  ['CompileError', 'bad', () => new CompileError('bad', native)],
+  ['LaunchError', 'bad', () => new LaunchError('bad', native)],
+  ['DisposedError', 'Buffer has been disposed', () => new DisposedError('Buffer', native)],
+  [
+    'UnsupportedKernelLanguageError',
+    'bad',
+    () => new UnsupportedKernelLanguageError('bad', native),
+  ],
+  ['DeviceLostError', 'lost', () => new DeviceLostError('lost', native)],
+  ['TimeoutError', 'Timed out after 5 ms', () => new TimeoutError(5, native)],
 ];
 
-describe.each(subclasses)('%s', (name, create) => {
-  it('is a GpuError with its own name, code, api and cause', () => {
+describe.each(subclasses)('%s', (name, message, create) => {
+  it('is a GpuError with its own name, message, code, api and cause', () => {
     const error = create();
+    expect(error.message).toBe(message);
     expect(error).toBeInstanceOf(GpuError);
     expect(error).toBeInstanceOf(Error);
     expect(error.name).toBe(name);

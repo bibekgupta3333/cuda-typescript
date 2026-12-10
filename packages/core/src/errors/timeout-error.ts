@@ -6,6 +6,7 @@ import { GpuError, type GpuErrorOptions } from './gpu-error.js';
  * the GPU itself is a {@link DeviceLostError} instead.
  */
 export class TimeoutError extends GpuError {
+  /** The caller's timeout, in milliseconds. */
   public readonly timeoutMs: number;
 
   constructor(timeoutMs: number, options: GpuErrorOptions = {}) {

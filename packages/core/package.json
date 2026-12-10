@@ -20,5 +20,8 @@
   "scripts": {
     "build": "tsc -b",
     "test": "vitest run"
+  },
+  "devDependencies": {
+    "@cuda-typescript/test-kit": "workspace:*"
   }
 }
