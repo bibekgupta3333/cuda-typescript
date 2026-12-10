@@ -29,11 +29,20 @@ const workspaceProjects = PROJECT_ROOTS.filter((dir) => existsSync(dir)).flatMap
     }),
 );
 
+const isHardwareBackend = (name: string): name is HardwareBackend => name in HARDWARE_PACKAGES;
+
+/** Maps `--mode hw-<backend>` to a backend; any other mode is the PR gate. Unknown backends fail loudly. */
 const hardwareBackendFor = (mode: string): HardwareBackend | undefined => {
-  const backend = mode.replace(/^hw-/, '');
-  return mode.startsWith('hw-') && backend in HARDWARE_PACKAGES
-    ? (backend as HardwareBackend)
-    : undefined;
+  if (!mode.startsWith('hw-')) return undefined;
+  const backend = mode.slice('hw-'.length);
+  if (!isHardwareBackend(backend)) {
+    throw new Error(
+      `Unknown hardware coverage mode "${mode}". Use one of: ${Object.keys(HARDWARE_PACKAGES)
+        .map((name) => `hw-${name}`)
+        .join(', ')}.`,
+    );
+  }
+  return backend;
 };
 
 /** PR gate: no adapters. Hardware run: only the active backend's adapters. */
