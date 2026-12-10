@@ -48,4 +48,20 @@ export { DEFAULT_TOLERANCES, type ReferenceOperation } from './numeric/default-t
 export { vectorAdd } from './reference/vector-add.js';
 export { matmul, type MatmulShape } from './reference/matmul.js';
 export { SeededRandom } from './data/seeded-random.js';
+// WBS 10.5a/10.5b: backend-neutral fault-injection machinery. Backend fakes live with
+// their bindings (ADR 0010).
+export {
+  type FaultCall,
+  FaultPlan,
+  type FaultPlanOptions,
+  type PlannedFault,
+} from './fault/fault-plan.js';
+export { type FaultCase, faultCases, type FaultPoint, faultPoints } from './fault/fault-cases.js';
+export {
+  HandleLedger,
+  type HandleLedgerOptions,
+  type InvalidRelease,
+  type LiveHandle,
+} from './fault/handle-ledger.js';
+export { HandleLeakError } from './fault/handle-leak-error.js';
 export { randomFloats, type RandomFloatsOptions, specialFloats } from './data/generators.js';
