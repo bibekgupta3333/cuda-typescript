@@ -19,11 +19,7 @@ export class CudaError extends GpuError {
   public readonly resultName: CUresultName | undefined;
 
   constructor(result: number, api: string, options: { readonly cause?: unknown } = {}) {
-    super(`${api} failed with ${CU_RESULT.describe(result)}`, {
-      code: result,
-      api,
-      ...('cause' in options ? { cause: options.cause } : {}),
-    });
+    super(...CU_RESULT.errorArgs(result, api, options));
     this.resultName = CU_RESULT.byCode(result)?.name;
   }
 }

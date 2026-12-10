@@ -49,17 +49,29 @@ The order follows NVIDIA cuda-python at commit `c38bf5e`
   `nvJitLink_130_0.dll`, `nvJitLink_120_0.dll`.
 - `site-packages` directories come from the `sitePackages` option, then `$VIRTUAL_ENV`,
   `$CONDA_PREFIX` and the user site (`~/.local/lib/python3.*`, `%APPDATA%\Python\Python3*`),
-  newest Python first. Windows on Arm uses the `arm64` wheel and toolkit layouts only.
+  newest Python first. The user site is skipped when `$VIRTUAL_ENV` is set, as Python does
+  by default (`site.ENABLE_USER_SITE`). Wheel layouts are the outer loop: the CUDA 13 layout
+  is searched in every `site-packages` before the CUDA 12 layout. Windows on Arm uses the
+  `arm64` wheel and toolkit layouts only.
 - Supported targets are 64-bit Linux and Windows (`x64`, `arm64`). Elsewhere, including
   macOS, only an override is tried.
-- Relative and empty directories are skipped, so the result never depends on the working
-  directory. Windows environment names and paths are compared case-insensitively.
+- Relative and empty directories are skipped, so no explicit file candidate depends on the
+  working directory. The `system-loader` step hands a bare name to the OS loader, which uses
+  its own search order; on Windows that can include the application and current
+  directories. Windows environment names and paths are compared case-insensitively.
 
-Differences from cuda-python: no "already loaded" check and no CTK-root canary subprocess;
-`LD_LIBRARY_PATH` entries and the fixed system directories are listed explicitly, so the
-error shows where we looked even when the OS loader's own search is opaque. `dlopen` reads
-`LD_LIBRARY_PATH` once at process start, so setting `process.env.LD_LIBRARY_PATH` later
-only affects the explicit `LD_LIBRARY_PATH` candidates.
+Differences from cuda-python:
+
+- No "already loaded" check and no CTK-root canary subprocess.
+- `LD_LIBRARY_PATH` entries and the fixed system directories are listed explicitly, so the
+  error shows where we looked even when the OS loader's own search is opaque. `dlopen` reads
+  `LD_LIBRARY_PATH` once at process start, so setting `process.env.LD_LIBRARY_PATH` later
+  only affects the explicit `LD_LIBRARY_PATH` candidates.
+- A file that exists but fails to load is recorded and the search continues; cuda-python
+  raises at once. The final error still lists every loader message.
+- The opener is a plain `koffi.load`. cuda-python's opener also passes
+  `add_dll_directory` / `LOAD_LIBRARY_SEARCH_*` flags on Windows and preloads
+  `libnvrtc-builtins` next to `libnvrtc` on Linux; neither is ported yet (WBS 3.3).
 
 ## Result codes and errors (WBS 3.4)
 
@@ -73,8 +85,9 @@ only affects the explicit `LD_LIBRARY_PATH` candidates.
   fails unless the result equals the public `CUresult` / `nvrtcResult` enums in
   `driver.pyx` / `nvrtc.pyx`. WBS 8.1/8.2 replace this with generation from `cuda.h` and
   `nvrtc.h`.
+- `test/__snapshots__/result-tables.test.ts.snap` pins the full code-to-name list in CI. Regenerating with a different source fails that test until the snapshot is reviewed and updated (`pnpm vitest run -u`).
 - cuda-python carries no NVRTC descriptions, so NVRTC entries have an empty `description`.
-- `CudaError` and `NvrtcError` extend core's `GpuError`. `code` is the numeric result,
+- `CudaError` and `NvrtcError` extend core's `GpuError`, built from their table by `ResultCodeTable.errorArgs`. `code` is the numeric result,
   unchanged; `resultName` is the enumerator name (`undefined` for a code newer than the table,
   which the message calls "unrecognized"); `api` is the failing function; `cause` is kept.
   Mapping codes to other error types (`DeviceLostError`, `CompileError`) belongs to the backend.

@@ -80,6 +80,23 @@ describe('libraryCandidates on Linux', () => {
     ]);
   });
 
+  it('searches the CUDA 13 wheel layout in every site-packages before the CUDA 12 one', () => {
+    const wheels = libraryCandidates(
+      'nvrtc',
+      inputs({ sitePackagesDirs: ['/venv/sp', '/user/sp'] }),
+    ).filter(({ via }) => via === 'site-packages');
+    expect(wheels.map(({ path }) => path)).toEqual([
+      '/venv/sp/nvidia/cu13/lib/libnvrtc.so.13',
+      '/venv/sp/nvidia/cu13/lib/libnvrtc.so.12',
+      '/user/sp/nvidia/cu13/lib/libnvrtc.so.13',
+      '/user/sp/nvidia/cu13/lib/libnvrtc.so.12',
+      '/venv/sp/nvidia/cuda_nvrtc/lib/libnvrtc.so.13',
+      '/venv/sp/nvidia/cuda_nvrtc/lib/libnvrtc.so.12',
+      '/user/sp/nvidia/cuda_nvrtc/lib/libnvrtc.so.13',
+      '/user/sp/nvidia/cuda_nvrtc/lib/libnvrtc.so.12',
+    ]);
+  });
+
   it('uses the nvJitLink wheel directories and sonames', () => {
     const paths = libraryCandidates('nvJitLink', inputs({ sitePackagesDirs: ['/sp'] })).map(
       ({ path }) => path,
@@ -255,7 +272,15 @@ describe('envValue', () => {
 });
 
 describe('Python site-packages discovery', () => {
-  it('looks in the virtualenv, the conda env and the user site on Linux', () => {
+  it('looks in the conda env and the user site on Linux', () => {
+    const searches = sitePackagesSearches('linux', { CONDA_PREFIX: '/conda', HOME: '/home/u' });
+    expect(searches.map((search) => (search.kind === 'versioned' ? search.parent : ''))).toEqual([
+      '/conda/lib',
+      '/home/u/.local/lib',
+    ]);
+  });
+
+  it('skips the user site inside a virtualenv on Linux, like Python', () => {
     const searches = sitePackagesSearches('linux', {
       VIRTUAL_ENV: '/venv',
       CONDA_PREFIX: '/conda',
@@ -264,21 +289,26 @@ describe('Python site-packages discovery', () => {
     expect(searches.map((search) => (search.kind === 'versioned' ? search.parent : ''))).toEqual([
       '/venv/lib',
       '/conda/lib',
-      '/home/u/.local/lib',
     ]);
   });
 
   it('looks in Lib\\site-packages and the APPDATA user site on Windows', () => {
     const searches = sitePackagesSearches('win32', {
-      VIRTUAL_ENV: 'C:\\venv',
+      CONDA_PREFIX: 'C:\\conda',
       APPDATA: 'C:\\Users\\u\\AppData\\Roaming',
     });
     expect(searches).toEqual([
-      { kind: 'dir', dir: 'C:\\venv\\Lib\\site-packages' },
+      { kind: 'dir', dir: 'C:\\conda\\Lib\\site-packages' },
       expect.objectContaining({
         kind: 'versioned',
         parent: 'C:\\Users\\u\\AppData\\Roaming\\Python',
       }),
+    ]);
+  });
+
+  it('skips the APPDATA user site inside a virtualenv on Windows', () => {
+    expect(sitePackagesSearches('win32', { VIRTUAL_ENV: 'C:\\venv', APPDATA: 'C:\\AD' })).toEqual([
+      { kind: 'dir', dir: 'C:\\venv\\Lib\\site-packages' },
     ]);
   });
 

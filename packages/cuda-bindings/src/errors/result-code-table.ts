@@ -45,6 +45,22 @@ export class ResultCodeTable<Name extends string> {
   }
 
   /**
+   * The `GpuError` constructor arguments for a failed call, shared by every error class
+   * built on a result table: the message, the numeric code unchanged, the API name and
+   * the `cause` (only if given).
+   */
+  public errorArgs(
+    result: number,
+    api: string,
+    options: { readonly cause?: unknown },
+  ): [string, { code: number; api: string; cause?: unknown }] {
+    return [
+      `${api} failed with ${this.describe(result)}`,
+      { code: result, api, ...('cause' in options ? { cause: options.cause } : {}) },
+    ];
+  }
+
+  /**
    * Describes a code for an error message, keeping the numeric value:
    * `CUDA_ERROR_OUT_OF_MEMORY (2): <description>`, or `unrecognized CUresult (12345)`
    * for a code newer than the table.
