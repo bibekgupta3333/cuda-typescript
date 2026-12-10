@@ -1,12 +1,33 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Backend, BackendUnavailableError, Device } from '@cuda-typescript/core';
+import {
+  Backend,
+  BackendUnavailableError,
+  Device,
+  GpuResourceWarning,
+} from '@cuda-typescript/core';
+import { causeChain } from '@cuda-typescript/test-kit';
 
 import { MetalBackend, MetalError, NATIVE_ERROR_CODES, PACKAGE_NAME } from '../src/index.js';
-import { FakeMetalNative, nativeError } from './support/fake-metal-native.js';
+import { FAULT_CODES, FakeMetalNative, nativeError } from './support/fake-metal-native.js';
+import { backendOn } from './support/setup.js';
 
-const onMac = (native: FakeMetalNative): MetalBackend =>
-  new MetalBackend({ loadNative: () => native, platform: 'darwin' });
+const thrownBy = (run: () => unknown): unknown => {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+};
+
+const disposeAll = (devices: readonly Device[]): void => {
+  for (const device of devices) device.dispose();
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('MetalBackend', () => {
   it('exports the package name', () => {
@@ -57,25 +78,19 @@ describe('MetalBackend', () => {
     });
   });
 
-  it('is unavailable when the addon fails to start or finds no device', async () => {
-    const failing = new FakeMetalNative();
-    failing.failNext('init', new Error('pin failed'));
-    await expect(onMac(failing).isAvailable()).resolves.toEqual({
-      available: false,
-      reason: 'the Metal addon failed to start (pin failed)',
-    });
-    await expect(onMac(new FakeMetalNative([])).isAvailable()).resolves.toEqual({
-      available: false,
-      reason: 'no Metal device found',
-    });
+  it('is unavailable when no device is found', async () => {
+    await expect(
+      backendOn(new FakeMetalNative({ deviceNames: [] })).isAvailable(),
+    ).resolves.toEqual({ available: false, reason: 'no Metal device found' });
   });
 
   it('is available with a device, and probes once', async () => {
     const native = new FakeMetalNative();
-    const backend = onMac(native);
+    const backend = backendOn(native);
     await expect(backend.isAvailable()).resolves.toEqual({ available: true });
     await backend.isAvailable();
-    expect(native.calls.filter((call) => call === 'init')).toHaveLength(1);
+    expect(native.faults.callCount('init')).toBe(1);
+    expect(native.faults.callCount('deviceCount')).toBe(1);
   });
 
   it('throws BackendUnavailableError with the reason and cause from devices()', () => {
@@ -86,14 +101,7 @@ describe('MetalBackend', () => {
         throw cause;
       },
     });
-    const error = (() => {
-      try {
-        backend.devices();
-      } catch (thrown) {
-        return thrown;
-      }
-      return undefined;
-    })();
+    const error = thrownBy(() => backend.devices());
     expect(error).toBeInstanceOf(BackendUnavailableError);
     expect(error).toMatchObject({
       reasons: { metal: expect.stringContaining('not built') as string },
@@ -105,54 +113,127 @@ describe('MetalBackend', () => {
   });
 
   it('opens every device once, frozen and in ordinal order', () => {
-    const native = new FakeMetalNative(['GPU A', 'GPU B']);
-    const backend = onMac(native);
+    const native = new FakeMetalNative({ deviceNames: ['GPU A', 'GPU B'] });
+    const backend = backendOn(native);
     const devices = backend.devices();
     expect(devices).toHaveLength(2);
     expect(devices[0]).toBeInstanceOf(Device);
-    expect(devices[0]).toMatchObject({ name: 'GPU A' });
+    expect(devices.map((device) => (device as Device & { name: string }).name)).toEqual([
+      'GPU A',
+      'GPU B',
+    ]);
     expect(Object.isFrozen(devices)).toBe(true);
     expect(backend.devices()).toBe(devices);
     expect(backend.device(1)).toBe(devices[1]);
     expect(() => backend.device(2)).toThrow(RangeError);
+    disposeAll(devices);
+    expect(native.liveHandleCount()).toBe(0);
   });
 
   it('shares one runtime between backends on the same addon', () => {
     const native = new FakeMetalNative();
-    onMac(native).devices();
-    onMac(native).devices();
-    expect(native.calls.filter((call) => call === 'init')).toHaveLength(1);
+    disposeAll(backendOn(native).devices());
+    disposeAll(backendOn(native).devices());
+    expect(native.faults.callCount('init')).toBe(1);
   });
+});
 
-  it('rolls back opened devices when one fails to open', () => {
-    const native = new FakeMetalNative(['A', 'B']);
-    const backend = onMac(native);
-    void backend.isAvailable();
-    // The second openDevice fails: the first device's handle must be released.
-    const openDevice = native.openDevice.bind(native);
-    let opened = 0;
-    vi.spyOn(native, 'openDevice').mockImplementation((ordinal) => {
-      opened += 1;
-      if (opened === 2) {
-        throw nativeError({
-          api: 'MTLCopyAllDevices',
-          code: NATIVE_ERROR_CODES.outOfRange,
-          message: 'gone',
-        });
-      }
-      return openDevice(ordinal);
-    });
-    expect(() => backend.devices()).toThrow(MetalError);
-    expect(native.liveHandleCount()).toBe(0);
-  });
+// WBS 10.5a: every native failure the probe and devices() handle.
+describe('MetalBackend native failures', () => {
+  it.each(FAULT_CODES)(
+    'reports a failed init (%s) as unavailable, keeping the native error as cause',
+    async (code) => {
+      const native = new FakeMetalNative();
+      const injected = nativeError({ api: 'dlopen', code, message: 'could not pin' });
+      native.failNext('init', injected);
+      const backend = backendOn(native);
+      await expect(backend.isAvailable()).resolves.toEqual({
+        available: false,
+        reason: 'the Metal addon failed to start (dlopen: could not pin)',
+      });
+      const error = thrownBy(() => backend.devices());
+      expect(error).toBeInstanceOf(BackendUnavailableError);
+      expect(causeChain(error)).toContain(injected);
+      expect(native.liveHandleCount()).toBe(0);
+      native.faults.assertAllFired();
+    },
+  );
 
-  it('releases the handle when the device name cannot be read', () => {
+  it('reports a failed device count as unavailable, keeping the native error as cause', () => {
     const native = new FakeMetalNative();
-    native.failNext(
-      'deviceName',
-      nativeError({ api: 'MTLDevice.name', code: NATIVE_ERROR_CODES.objcException, message: 'x' }),
-    );
-    expect(() => onMac(native).devices()).toThrow(MetalError);
+    const injected = nativeError({
+      api: 'MTLCopyAllDevices',
+      code: NATIVE_ERROR_CODES.objcException,
+      domain: 'NSInternalInconsistencyException',
+      message: 'boom',
+    });
+    native.failNext('deviceCount', injected);
+    const error = thrownBy(() => backendOn(native).devices());
+    expect(error).toBeInstanceOf(BackendUnavailableError);
+    expect(error).toMatchObject({ cause: injected });
+    native.faults.assertAllFired();
+  });
+
+  it.each(FAULT_CODES)('turns a failed openDevice (%s) into MetalError, then retries', (code) => {
+    const native = new FakeMetalNative();
+    const injected = nativeError({ api: 'MTLCopyAllDevices', code, message: 'gone' });
+    native.failNext('openDevice', injected);
+    const backend = backendOn(native);
+    const error = thrownBy(() => backend.devices());
+    expect(error).toBeInstanceOf(MetalError);
+    expect(error).toMatchObject({ api: 'MTLCopyAllDevices', code, cause: injected });
     expect(native.liveHandleCount()).toBe(0);
+    // Nothing was cached: the next call opens the devices.
+    const devices = backend.devices();
+    expect(devices).toHaveLength(1);
+    disposeAll(devices);
+    expect(native.liveHandleCount()).toBe(0);
+  });
+
+  it('rolls back the devices already opened when a later one fails to open', () => {
+    const native = new FakeMetalNative({ deviceNames: ['A', 'B', 'C'] });
+    const injected = nativeError({
+      api: 'MTLCopyAllDevices',
+      code: NATIVE_ERROR_CODES.outOfRange,
+      message: 'gone',
+    });
+    native.faults.fail('openDevice', { error: injected }, { skip: 2 });
+    expect(thrownBy(() => backendOn(native).devices())).toMatchObject({ cause: injected });
+    expect(native.liveHandleCount()).toBe(0);
+    expect(native.released).toHaveLength(2);
+    native.faults.assertAllFired();
+  });
+
+  it.each(FAULT_CODES)('releases the handle when the device name cannot be read (%s)', (code) => {
+    const native = new FakeMetalNative({ deviceNames: ['A', 'B'] });
+    const injected = nativeError({ api: 'MTLDevice.name', code, message: 'x' });
+    native.faults.fail('deviceName', { error: injected }, { skip: 1 });
+    const error = thrownBy(() => backendOn(native).devices());
+    expect(error).toBeInstanceOf(MetalError);
+    expect(error).toMatchObject({ api: 'MTLDevice.name', code, cause: injected });
+    // Both the first device and the half-opened second one are released.
+    expect(native.liveHandleCount()).toBe(0);
+    native.faults.assertAllFired();
+  });
+
+  it('keeps the name error when releasing the unnamed handle fails too', () => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
+    const native = new FakeMetalNative();
+    const nameError = nativeError({ api: 'MTLDevice.name', code: 1, message: 'name' });
+    const releaseError = nativeError({
+      api: 'release',
+      code: NATIVE_ERROR_CODES.invalidHandle,
+      message: 'release',
+    });
+    native.failNext('deviceName', nameError);
+    native.failNext('release', releaseError);
+    const error = thrownBy(() => backendOn(native).devices());
+    expect(error).toMatchObject({ cause: nameError });
+    const [warning] = warn.mock.calls[0] ?? [];
+    expect(warning).toBeInstanceOf(GpuResourceWarning);
+    expect(warning).toMatchObject({ code: 'GPU_RESOURCE_RELEASE_FAILED', cause: releaseError });
+    // A leak is preferred to a double free: the handle is never released again.
+    expect(native.liveHandleCount()).toBe(1);
+    native.faults.assertAllFired();
   });
 });
