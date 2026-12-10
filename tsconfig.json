@@ -8,6 +8,7 @@
     { "path": "packages/cuda-typescript" },
     { "path": "packages/test-kit" },
     { "path": "scripts/check-links" },
-    { "path": "scripts/test-packaging" }
+    { "path": "scripts/test-packaging" },
+    { "path": "examples/vector-add" }
   ]
 }
