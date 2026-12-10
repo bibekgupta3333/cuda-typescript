@@ -177,19 +177,19 @@ newer NVRTC.
 
 ### Error mapping
 
-| Failure                                                    | Error                                                                                                                                                                        |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nvrtcCompileProgram` returns anything but `NVRTC_SUCCESS` | core `CompileError`: `log` = the program log, `code` = the unchanged `nvrtcResult`, `api` = `nvrtcCompileProgram`, `cause` = the `NvrtcError`; the message ends with the log |
-| The log can't be read after a failed compile               | the same `CompileError` with `log: ''`; the message names the log-read failure                                                                                               |
-| Any other NVRTC call fails                                 | `NvrtcError` from `checkNvrtc`                                                                                                                                               |
-| No usable architecture, or PTX without an off-thread JIT   | `CompileError` naming the architecture (no native code)                                                                                                                      |
-| `options` contain `-arch` / `--gpu-architecture`           | `RangeError`: the target comes from the capability                                                                                                                           |
-| `nvrtcDestroyProgram` fails                                | `process.emitWarning` with the `NvrtcError`; the program leaks rather than hiding the result or the original error                                                           |
+| Failure                                                                                                                                           | Error                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nvrtcCompileProgram` returns `NVRTC_ERROR_COMPILATION` or `NVRTC_ERROR_INVALID_OPTION`                                                           | core `CompileError`: `log` = the program log, `code` = the unchanged `nvrtcResult`, `api` = `nvrtcCompileProgram`, `cause` = the `NvrtcError`; the message ends with the log |
+| The log can't be read after such a failure                                                                                                        | the same `CompileError` with `log: ''`; the message names the log-read failure                                                                                               |
+| `nvrtcCompileProgram` returns any other code (`OUT_OF_MEMORY`, `INVALID_INPUT`, `INVALID_PROGRAM`, `BUILTIN_OPERATION_FAILURE`, `CANCELLED`, ...) | `NvrtcError` from `checkNvrtc`, with `log` set (and appended to the message) when the log was readable and non-empty                                                         |
+| Any other NVRTC call fails                                                                                                                        | `NvrtcError` from `checkNvrtc`                                                                                                                                               |
+| No usable architecture, or PTX without an off-thread JIT                                                                                          | `CompileError` naming the architecture (no native code)                                                                                                                      |
+| `options` contain `-arch` / `--gpu-architecture`                                                                                                  | `RangeError`: the target comes from the capability                                                                                                                           |
+| `nvrtcDestroyProgram` fails                                                                                                                       | `process.emitWarning` with the `NvrtcError`; the program leaks rather than hiding the result or the original error                                                           |
 
-Every NVRTC failure of the compile becomes `CompileError`, not only
-`NVRTC_ERROR_COMPILATION`, because the user-facing operation is "compile" and the backend
-contract says compile errors carry the compiler log; the native code stays in `code` and
-in the `NvrtcError` cause. The program is destroyed on every path once created.
+Only the two codes caused by the user's source or options become `CompileError`; the
+others are NVRTC or system failures and keep their own type, so callers can tell "fix your
+kernel" from "NVRTC failed". The program is destroyed on every path once created.
 
 Tests: the declaration table matches the interface (`test/fake-nvrtc.ts`, the no-GPU fake
 used for fault injection), koffi parses every signature, the async binding wraps koffi's

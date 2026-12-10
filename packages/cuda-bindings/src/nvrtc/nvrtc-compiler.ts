@@ -2,7 +2,7 @@ import { CompileError } from '@cuda-typescript/core';
 
 import type { Out } from '../driver/driver-types.js';
 import { NvrtcError } from '../errors/nvrtc-error.js';
-import { NVRTC_SUCCESS } from '../errors/nvrtc-result.js';
+import { NVRTC_RESULT, NVRTC_SUCCESS } from '../errors/nvrtc-result.js';
 import { checkNvrtc } from './check-nvrtc.js';
 import {
   archOf,
@@ -60,6 +60,15 @@ const cString = (bytes: Uint8Array): string => {
   return decoder.decode(end === -1 ? bytes : bytes.subarray(0, end));
 };
 
+/**
+ * `nvrtcCompileProgram` results caused by the user's source or options; only these
+ * become `CompileError`.
+ */
+const USER_COMPILE_ERRORS: ReadonlySet<number> = new Set([
+  NVRTC_RESULT.codeOf('NVRTC_ERROR_COMPILATION'),
+  NVRTC_RESULT.codeOf('NVRTC_ERROR_INVALID_OPTION'),
+]);
+
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
@@ -69,11 +78,12 @@ const errorMessage = (error: unknown): string =>
  *
  * - The compile itself runs through koffi async (`nvrtcCompileProgram` resolves a
  *   `Promise`), so the JS thread keeps running. NVRTC needs no CUDA context.
- * - Every NVRTC status goes through `checkNvrtc`, except a failed
- *   `nvrtcCompileProgram`, which becomes a core `CompileError`:
- *   `log` is the program log, `code` the unchanged `nvrtcResult`, `api`
- *   `nvrtcCompileProgram`, and `cause` the matching `NvrtcError`. The message ends with
- *   the log, as cuda-python's does.
+ * - Every NVRTC status goes through `checkNvrtc` (`NvrtcError`), except
+ *   `NVRTC_ERROR_COMPILATION` and `NVRTC_ERROR_INVALID_OPTION` from
+ *   `nvrtcCompileProgram`, which become a core `CompileError`: `log` is the program
+ *   log, `code` the unchanged `nvrtcResult`, `api` `nvrtcCompileProgram`, and `cause`
+ *   the matching `NvrtcError`. The message ends with the log, as cuda-python's does.
+ *   Any other compile failure is an `NvrtcError` that carries the log when readable.
  * - The program is always destroyed. A failed destroy is reported with
  *   `process.emitWarning` (a leak, never a throw that would hide the result).
  */
@@ -91,8 +101,8 @@ export class NvrtcCompiler {
    * @throws {NvrtcError} if the call fails
    */
   public version(): NvrtcVersion {
-    const major: Out<number> = [];
-    const minor: Out<number> = [];
+    const major: Out<number> = [null];
+    const minor: Out<number> = [null];
     checkNvrtc(this.#api.nvrtcVersion(major, minor), 'nvrtcVersion');
     return Object.freeze({ major: major[0] ?? 0, minor: minor[0] ?? 0 });
   }
@@ -105,7 +115,7 @@ export class NvrtcCompiler {
    */
   public supportedArchs(): readonly number[] {
     if (this.#supportedArchs !== undefined) return this.#supportedArchs;
-    const count: Out<number> = [];
+    const count: Out<number> = [null];
     checkNvrtc(this.#api.nvrtcGetNumSupportedArchs(count), 'nvrtcGetNumSupportedArchs');
     const archs = new Int32Array(count[0] ?? 0);
     checkNvrtc(this.#api.nvrtcGetSupportedArchs(archs), 'nvrtcGetSupportedArchs');
@@ -118,8 +128,10 @@ export class NvrtcCompiler {
    *
    * @throws {RangeError} if `options.options` sets the architecture, or the capability is invalid
    * @throws {CompileError} if NVRTC can't target the device, if PTX would be needed but
-   *   `offThreadJit` is `false`, or if `nvrtcCompileProgram` fails (with the log)
-   * @throws {NvrtcError} if any other NVRTC call fails
+   *   `offThreadJit` is `false`, or if `nvrtcCompileProgram` reports a compilation error
+   *   or an invalid option (with the log)
+   * @throws {NvrtcError} if any other NVRTC call fails, including any other
+   *   `nvrtcCompileProgram` failure (with the log when readable)
    */
   public async compile(source: string, options: NvrtcCompileOptions): Promise<NvrtcCompileResult> {
     const extra = options.options ?? [];
@@ -134,7 +146,7 @@ export class NvrtcCompiler {
     try {
       const all = [...extra, target.option];
       const result = await this.#api.nvrtcCompileProgram(program, all.length, all);
-      if (result !== NVRTC_SUCCESS) throw this.#compileFailure(program, result);
+      if (result !== NVRTC_SUCCESS) this.#throwCompileFailure(program, result);
       const image =
         target.kind === 'cubin'
           ? this.#read(program, 'nvrtcGetCUBINSize', 'nvrtcGetCUBIN')
@@ -159,7 +171,7 @@ export class NvrtcCompiler {
 
   #create(source: string, options: NvrtcCompileOptions): NvrtcProgram {
     const headers = Object.entries(options.headers ?? {});
-    const program: Out<NvrtcProgram> = [];
+    const program: Out<NvrtcProgram> = [null];
     checkNvrtc(
       this.#api.nvrtcCreateProgram(
         program,
@@ -171,14 +183,18 @@ export class NvrtcCompiler {
       ),
       'nvrtcCreateProgram',
     );
-    if (program[0] === undefined) {
+    if (program[0] === null) {
       throw new TypeError('nvrtcCreateProgram reported success without writing a program');
     }
     return program[0];
   }
 
-  #compileFailure(program: NvrtcProgram, result: number): CompileError {
-    const cause = new NvrtcError(result, 'nvrtcCompileProgram');
+  /**
+   * Throws for a failed `nvrtcCompileProgram`: `CompileError` for a problem in the
+   * user's source or options, otherwise `NvrtcError` through `checkNvrtc`. Both carry
+   * the program log when it can be read.
+   */
+  #throwCompileFailure(program: NvrtcProgram, result: number): never {
     let log = '';
     let note = '';
     try {
@@ -186,8 +202,12 @@ export class NvrtcCompiler {
     } catch (error) {
       note = ` The program log could not be read: ${errorMessage(error)}`;
     }
+    if (!USER_COMPILE_ERRORS.has(result)) {
+      checkNvrtc(result, 'nvrtcCompileProgram', { log });
+    }
+    const cause = new NvrtcError(result, 'nvrtcCompileProgram');
     const tail = log === '' ? '' : `\nCompiler log:\n${log}`;
-    return new CompileError(`${cause.message}.${note}${tail}`, {
+    throw new CompileError(`${cause.message}.${note}${tail}`, {
       code: result,
       api: 'nvrtcCompileProgram',
       cause,
@@ -204,7 +224,7 @@ export class NvrtcCompiler {
     sizeApi: 'nvrtcGetPTXSize' | 'nvrtcGetCUBINSize' | 'nvrtcGetProgramLogSize',
     dataApi: 'nvrtcGetPTX' | 'nvrtcGetCUBIN' | 'nvrtcGetProgramLog',
   ): Uint8Array {
-    const size: Out<number> = [];
+    const size: Out<number> = [null];
     checkNvrtc(this.#api[sizeApi](program, size), sizeApi);
     const bytes = new Uint8Array(size[0] ?? 0);
     // NVRTC always reports at least the NUL; never hand it a zero-length buffer to write.

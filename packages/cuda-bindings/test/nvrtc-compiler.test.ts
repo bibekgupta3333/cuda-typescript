@@ -168,9 +168,9 @@ describe('NvrtcCompiler.compile: compile failures carry the log', () => {
 
   it('keeps the compile error when the log is empty', async () => {
     const { nvrtc, compiler } = setup();
-    nvrtc.results.nvrtcCompileProgram = code('NVRTC_ERROR_OUT_OF_MEMORY');
+    nvrtc.results.nvrtcCompileProgram = code('NVRTC_ERROR_COMPILATION');
     const error = await rejection(compiler.compile(SOURCE, SM_86));
-    expect(error).toMatchObject({ code: 1, log: '' });
+    expect(error).toMatchObject({ code: 6, log: '' });
     expect((error as Error).message).not.toContain('Compiler log');
   });
 
@@ -185,14 +185,60 @@ describe('NvrtcCompiler.compile: compile failures carry the log', () => {
     expect((error as Error).message).toContain('NVRTC_ERROR_INVALID_PROGRAM');
     expect(methods(nvrtc).at(-1)).toBe('nvrtcDestroyProgram');
   });
+});
+
+describe('NvrtcCompiler.compile: other compile failures stay NvrtcError', () => {
+  it.each([
+    'NVRTC_ERROR_OUT_OF_MEMORY',
+    'NVRTC_ERROR_INVALID_INPUT',
+    'NVRTC_ERROR_INVALID_PROGRAM',
+    'NVRTC_ERROR_BUILTIN_OPERATION_FAILURE',
+    'NVRTC_ERROR_TIME_FILE_WRITE_FAILED',
+    'NVRTC_ERROR_CANCELLED',
+    'NVRTC_ERROR_INTERNAL_ERROR',
+  ] as const)('%s is an NvrtcError carrying the log', async (name) => {
+    const { nvrtc, compiler } = setup();
+    nvrtc.results.nvrtcCompileProgram = code(name);
+    nvrtc.log = 'nvrtc: internal detail';
+    const error = await rejection(compiler.compile(SOURCE, SM_86));
+    expect(error).toBeInstanceOf(NvrtcError);
+    expect(error).not.toBeInstanceOf(CompileError);
+    expect(error).toMatchObject({
+      code: code(name),
+      resultName: name,
+      api: 'nvrtcCompileProgram',
+      log: 'nvrtc: internal detail',
+    });
+    expect((error as Error).message).toContain('nvrtc: internal detail');
+    expect(methods(nvrtc).at(-1)).toBe('nvrtcDestroyProgram');
+  });
+
+  it('leaves log undefined when NVRTC wrote none', async () => {
+    const { nvrtc, compiler } = setup();
+    nvrtc.results.nvrtcCompileProgram = code('NVRTC_ERROR_OUT_OF_MEMORY');
+    const error = await rejection(compiler.compile(SOURCE, SM_86));
+    expect(error).toBeInstanceOf(NvrtcError);
+    expect(error).toMatchObject({ code: 1, log: undefined });
+    expect((error as Error).message).not.toContain('Program log');
+  });
+
+  it('keeps the NvrtcError when the log cannot be read', async () => {
+    const { nvrtc, compiler } = setup();
+    nvrtc.results.nvrtcCompileProgram = code('NVRTC_ERROR_OUT_OF_MEMORY');
+    nvrtc.results.nvrtcGetProgramLogSize = code('NVRTC_ERROR_INVALID_PROGRAM');
+    expect(await rejection(compiler.compile(SOURCE, SM_86))).toMatchObject({
+      code: 1,
+      api: 'nvrtcCompileProgram',
+      log: undefined,
+    });
+  });
 
   it('keeps a compile result newer than the table', async () => {
     const { nvrtc, compiler } = setup();
     nvrtc.results.nvrtcCompileProgram = 77;
-    expect(await rejection(compiler.compile(SOURCE, SM_86))).toMatchObject({
-      code: 77,
-      cause: { resultName: undefined },
-    });
+    const error = await rejection(compiler.compile(SOURCE, SM_86));
+    expect(error).toBeInstanceOf(NvrtcError);
+    expect(error).toMatchObject({ code: 77, resultName: undefined });
   });
 });
 
