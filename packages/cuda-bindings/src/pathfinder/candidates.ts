@@ -217,9 +217,13 @@ const toolkitCandidates = (
   inputs: SearchInputs,
 ): readonly LibraryCandidate[] => {
   const condaPrefix = envValue(inputs.env, 'CONDA_PREFIX', inputs.platform);
-  const wheelDirs = inputs.sitePackagesDirs.flatMap((sitePackages) =>
-    layout.sitePackagesRelDirs(descriptor).map((rel) => layout.path.join(sitePackages, rel)),
-  );
+  // Wheel layout outermost, as in cuda-python `find_lib_in_site_packages`: a CUDA 13
+  // wheel in any site-packages wins over a CUDA 12 wheel in any of them.
+  const wheelDirs = layout
+    .sitePackagesRelDirs(descriptor)
+    .flatMap((rel) =>
+      inputs.sitePackagesDirs.map((sitePackages) => layout.path.join(sitePackages, rel)),
+    );
   const condaDirs =
     condaPrefix === undefined ? [] : underAnchors(layout, [layout.condaRoot(condaPrefix)]);
   return [
@@ -278,18 +282,23 @@ export const libraryCandidates = (
 
 /**
  * Where Python keeps `site-packages` for the active virtualenv, conda env and the
- * user site, in that order (the order of Python's own `sys.path`).
+ * user site, in that order (the order of Python's own `sys.path`). Inside a virtualenv
+ * the user site is skipped, as Python does (`site.ENABLE_USER_SITE` is false there by
+ * default).
  */
 export const sitePackagesSearches = (
   platform: NodeJS.Platform,
   env: Environment,
 ): readonly SitePackagesSearch[] => {
   const read = (name: string): string | undefined => envValue(env, name, platform);
-  const roots = [read('VIRTUAL_ENV'), read('CONDA_PREFIX')].filter(
+  const virtualEnv = read('VIRTUAL_ENV');
+  const roots = [virtualEnv, read('CONDA_PREFIX')].filter(
     (root): root is string => root !== undefined,
   );
+  const userSite = (name: string): string | undefined =>
+    virtualEnv === undefined ? read(name) : undefined;
   if (platform === 'win32') {
-    const appData = read('APPDATA');
+    const appData = userSite('APPDATA');
     return [
       ...roots.map((root): SitePackagesSearch => ({
         kind: 'dir',
@@ -307,7 +316,7 @@ export const sitePackagesSearches = (
           ]),
     ];
   }
-  const home = read('HOME');
+  const home = userSite('HOME');
   const parents = [...roots, ...(home === undefined ? [] : [posix.join(home, '.local')])];
   return parents.map((root): SitePackagesSearch => ({
     kind: 'versioned',
