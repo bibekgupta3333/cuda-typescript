@@ -39,6 +39,7 @@ what `pnpm publish` would upload. It builds, then for every package in
 4. Imports every `exports` entry point in plain Node (ESM, default conditions).
    The dev-only `@cuda-typescript/source` condition points at `src/`, which isn't
    in the tarball, so a package that only works through it fails here.
+   Stripping that condition from published manifests is tracked as WBS 10.17.
 
 Install scripts are skipped (`--ignore-scripts`): importing a package must never
 need a native addon or a GPU, so backends load native code lazily (`isAvailable()`),
