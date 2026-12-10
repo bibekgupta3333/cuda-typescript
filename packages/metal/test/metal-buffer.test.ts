@@ -28,8 +28,8 @@ describe('MetalBuffer', () => {
     await buffer.write(src);
     const dst = await buffer.read(new Uint8Array(buffer.byteLength));
     expect(dst).toEqual(src);
-    expect(context.native.faults.callCount('bufferWrite')).toBe(3);
-    expect(context.native.faults.callCount('bufferRead')).toBe(3);
+    expect(context.native.faults.countOf('bufferWrite')).toBe(3);
+    expect(context.native.faults.countOf('bufferRead')).toBe(3);
   });
 
   it('rejects, never throws, for argument errors and after dispose', async () => {
@@ -51,7 +51,7 @@ describe('MetalBuffer', () => {
     await Promise.resolve();
     buffer.dispose();
     await expect(pending).rejects.toBeInstanceOf(DisposedError);
-    expect(context.native.faults.callCount('bufferWrite')).toBe(1);
+    expect(context.native.faults.countOf('bufferWrite')).toBe(1);
   });
 
   it('waits for launches that use the buffer before copying', async () => {
@@ -139,7 +139,7 @@ describe('MetalBuffer native failures', () => {
     const error: unknown = await copy.catch((thrown: unknown) => thrown);
     expect(error).toBeInstanceOf(MetalError);
     expect(error).toMatchObject({ api, code, cause: injected });
-    context.native.faults.assertAllFired();
+    context.native.assertFaultsFired();
     // The buffer is still usable.
     await expect(buffer.write(new Uint8Array([1, 2, 3, 4]))).resolves.toBeUndefined();
   });
@@ -148,11 +148,11 @@ describe('MetalBuffer native failures', () => {
     using context = fakeBackend();
     using buffer = context.device.allocate(3 * COPY_CHUNK_BYTES);
     const injected = injectedError('MTLBuffer.contents (write)', NATIVE_ERROR_CODES.outOfRange);
-    context.native.faults.fail('bufferWrite', { error: injected }, { skip: 1 });
+    context.native.fail('bufferWrite', { error: injected }, 2);
     await expect(buffer.write(new Uint8Array(buffer.byteLength))).rejects.toMatchObject({
       cause: injected,
     });
-    expect(context.native.faults.callCount('bufferWrite')).toBe(2);
+    expect(context.native.faults.countOf('bufferWrite')).toBe(2);
   });
 
   it.each(FAULT_CODES)(
@@ -197,7 +197,7 @@ describe('MetalBuffer native failures', () => {
     const [warning] = warn.mock.calls[0] ?? [];
     expect(warning).toBeInstanceOf(MetalError);
     expect(warning).toMatchObject({ api: 'setKeepAlive', cause: injected });
-    native.faults.assertAllFired();
+    native.assertFaultsFired();
   });
 
   it.each(FAULT_CODES)('warns when its handle fails to release (%s)', (code) => {
@@ -218,6 +218,6 @@ describe('MetalBuffer native failures', () => {
     });
     // Never retried: a leak is preferred to a double free.
     buffer.dispose();
-    expect(context.native.faults.callCount('release')).toBe(1);
+    expect(context.native.faults.countOf('release')).toBe(1);
   });
 });

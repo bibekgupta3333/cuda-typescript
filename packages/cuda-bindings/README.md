@@ -2,7 +2,7 @@
 
 Low-level, close-to-C bindings for the CUDA Driver API and NVRTC, and runtime discovery of the NVIDIA libraries (the equivalent of `cuda.pathfinder` + `cuda.bindings`).
 
-Status: pathfinder (WBS 3.1), result-code tables (WBS 3.4) and the Driver API binding interface (WBS 3.2a) done; hardware verification of the Driver API (WBS 3.2b) is pending. The NVRTC bindings (WBS 3.3) are in progress: the interface, compiler and architecture selection are unit-tested, and nothing has run against a real `libnvrtc` yet. Version and feature gating (WBS 3.7) is in progress: the pure functions are table-tested with faked driver versions, not yet run against a real driver. See [the WBS](../../docs/plan/wbs.md) for the plan and [the docs index](../../docs/README.md).
+Status: pathfinder (WBS 3.1), result-code tables (WBS 3.4) and the Driver API binding interface (WBS 3.2a) done; hardware verification of the Driver API (WBS 3.2b) is pending. The NVRTC bindings (WBS 3.3) are in progress: the interface, compiler and architecture selection are unit-tested, and nothing has run against a real `libnvrtc` yet. Version and feature gating (WBS 3.7) is in progress: the pure functions are table-tested with faked driver versions, not yet run against a real driver. The CUDA fault-injection fake (WBS 10.5b) is in place; `CudaBackend` fault tests follow with WBS 3.5+. See [the WBS](../../docs/plan/wbs.md) for the plan and [the docs index](../../docs/README.md).
 
 ## Pathfinder (WBS 3.1)
 
@@ -128,7 +128,7 @@ check(cu.cuDriverGetVersion(version), 'cuDriverGetVersion');
   excluded from the PR coverage gate (WBS 10.15) and requires koffi lazily, so importing the
   package never loads native code.
 - Tests check that the table has exactly one entry per interface method with matching arity
-  (through `test/fake-cuda-driver.ts`, the no-GPU driver used for fault injection), and that
+  (through `FakeCudaDriver`, the no-GPU driver used for fault injection), and that
   koffi parses every signature. Nothing here has run against a real driver yet (WBS 3.2b).
 - koffi is pinned at 3.5.0. pnpm skips its install script (`allowBuilds: koffi: false` in
   `pnpm-workspace.yaml`), because the prebuilt binaries come from its optional dependencies.
@@ -241,3 +241,34 @@ requireLoadableImage(driver, compiler.version(), target.kind); // before compili
 
 Not yet verified on an NVIDIA host: `readDriverVersion` against real 12.x and 13.x drivers,
 and the image rules above on real driver/NVRTC pairs.
+
+## Fault injection (WBS 10.5b)
+
+`FakeCudaDriver` (`test/support/`) implements the whole `CudaDriverApi` without a GPU. Other
+workspace packages import it from `@cuda-typescript/cuda-bindings/testing`, an export with only
+the `@cuda-typescript/source` condition; `publishConfig.exports` leaves it out of the published
+manifest ([ADR 0010](../../docs/adr/0010-fault-injection-harness-placement.md)).
+
+```ts
+import { CU_RESULT } from '@cuda-typescript/cuda-bindings';
+import { FakeCudaDriver } from '@cuda-typescript/cuda-bindings/testing';
+
+const driver = new FakeCudaDriver();
+driver.faults.failCall('cuMemAlloc', 2, CU_RESULT.codeOf('CUDA_ERROR_OUT_OF_MEMORY'));
+driver.faults.failEveryCall('cuStreamCreate', CU_RESULT.codeOf('CUDA_ERROR_INVALID_CONTEXT'));
+// ... run the code under test ...
+driver.handles.assertClean(); // no leaked handle, no double free
+```
+
+- `faults` is the test-kit's `FaultPlan`: fail call N of any API, or every call, with any
+  `CUresult` (including codes newer than `CU_RESULT`), and read the call log. An injected
+  failure skips the call, so nothing is written or created.
+- `handles` is a `HandleLedger`: creates mint unique `bigint` handles, destroys release them,
+  and the primary context is reference-counted.
+- Without faults it behaves like a single-threaded driver: `CUDA_ERROR_NOT_INITIALIZED` before
+  `cuInit`, `CUDA_ERROR_INVALID_CONTEXT` without a current context (and on the NULL stream),
+  `CUDA_ERROR_INVALID_HANDLE` for destroyed handles. It doesn't check device pointers passed to
+  copies, doesn't destroy resources in `cuDevicePrimaryCtxReset`, and never calls host functions.
+- `test/driver-fault-injection.test.ts` fails every Driver API call with every `CUresult`
+  through `check()`: each gives a `CudaError` with the code and API unchanged, and nothing
+  is created or released. `CudaBackend` methods get their fault tests with WBS 3.5 to 3.11.

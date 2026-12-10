@@ -1,143 +1,153 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { causeChain, FaultPlan } from '../src/index.js';
+import { assertProperty, FaultPlan, faultCases, faultPoints } from '../src/index.js';
 
-/** A stand-in native interface: the plan only looks at method names and arguments. */
-interface Api {
-  readonly version: string;
-  open(ordinal: number): number;
-  release(handle: number): void;
-}
+type Api = 'create' | 'use' | 'destroy';
 
-const plan = (): FaultPlan<Api, string> => new FaultPlan<Api, string>();
+/** A fake call whose behavior returns `status` and counts how often it ran. */
+const fakeCall = (plan: FaultPlan<Api>, api: Api, status = 0) => {
+  let ran = 0;
+  const result = plan.call(api, [api], () => {
+    ran += 1;
+    return status;
+  });
+  return { result, ran };
+};
 
 describe('FaultPlan', () => {
-  it('lets calls through and records them when nothing is planned', () => {
-    const faults = plan();
-    expect(faults.next('open', [0])).toBeUndefined();
-    expect(faults.next('release', [1])).toBeUndefined();
-    expect(faults.calls).toEqual([
-      { method: 'open', args: [0] },
-      { method: 'release', args: [1] },
+  it('runs the fake and logs its result when no fault is planned', () => {
+    const plan = new FaultPlan<Api>();
+    expect(fakeCall(plan, 'create', 0)).toEqual({ result: 0, ran: 1 });
+    expect(fakeCall(plan, 'use', 400)).toEqual({ result: 400, ran: 1 });
+    expect(plan.calls).toEqual([
+      { sequence: 1, api: 'create', nth: 1, args: ['create'], result: 0, injected: false },
+      { sequence: 2, api: 'use', nth: 1, args: ['use'], result: 400, injected: false },
     ]);
-    expect(faults.callCount('open')).toBe(1);
-    expect(faults.unfired).toEqual([]);
-    expect(() => {
-      faults.assertAllFired();
-    }).not.toThrow();
+    expect(plan.injected()).toEqual([]);
   });
 
-  it('fails the next call of a method once by default', () => {
-    const faults = plan().fail('open', 'E1');
-    expect(faults.next('release', [1])).toBeUndefined();
-    expect(faults.next('open', [0])).toBe('E1');
-    expect(faults.next('open', [0])).toBeUndefined();
+  it('fails exactly call N of an API, without running the fake for it', () => {
+    const plan = new FaultPlan<Api>().failCall('use', 2, 2);
+    expect(fakeCall(plan, 'use')).toEqual({ result: 0, ran: 1 });
+    expect(fakeCall(plan, 'create')).toEqual({ result: 0, ran: 1 });
+    expect(fakeCall(plan, 'use')).toEqual({ result: 2, ran: 0 });
+    expect(fakeCall(plan, 'use')).toEqual({ result: 0, ran: 1 });
+    expect(plan.injected()).toMatchObject([{ api: 'use', nth: 2, sequence: 3, result: 2 }]);
+    expect(plan.pending()).toEqual([]);
   });
 
-  it('skips matching calls first and fails `times` calls', () => {
-    const faults = plan().fail('open', 'E', { skip: 1, times: 2 });
-    expect([0, 1, 2, 3].map((i) => faults.next('open', [i]))).toEqual([
-      undefined,
-      'E',
-      'E',
-      undefined,
+  it('fails every call of an API until the faults are cleared', () => {
+    const plan = new FaultPlan<Api>().failEveryCall('destroy', 700);
+    expect([fakeCall(plan, 'destroy'), fakeCall(plan, 'destroy')]).toEqual([
+      { result: 700, ran: 0 },
+      { result: 700, ran: 0 },
     ]);
+    expect(plan.pending()).toEqual([{ api: 'destroy', nth: 'every', code: 700 }]);
+    plan.clearFaults();
+    expect(fakeCall(plan, 'destroy')).toEqual({ result: 0, ran: 1 });
+    expect(plan.countOf('destroy')).toBe(3);
   });
 
-  it('fails every later call with times: Infinity', () => {
-    const faults = plan().fail('open', 'E', { times: Number.POSITIVE_INFINITY });
-    expect(faults.unfired).toEqual([{ method: 'open', remaining: Number.POSITIVE_INFINITY }]);
-    for (let i = 0; i < 5; i += 1) expect(faults.next('open', [i])).toBe('E');
-    expect(faults.unfired).toEqual([]);
+  it('prefers a specific-call fault over an every-call fault', () => {
+    const plan = new FaultPlan<Api>().failEveryCall('use', 1).failCall('use', 2, 999);
+    expect([1, 2, 3].map(() => fakeCall(plan, 'use').result)).toEqual([1, 999, 1]);
   });
 
-  it('matches only calls whose arguments satisfy `when`, and counts skips among them', () => {
-    const faults = plan().fail('open', 'odd', { when: (ordinal) => ordinal % 2 === 1, skip: 1 });
-    expect([1, 2, 3, 4, 5].map((i) => faults.next('open', [i]))).toEqual([
-      undefined,
-      undefined,
-      'odd',
-      undefined,
-      undefined,
+  it('replaces an earlier fault for the same call', () => {
+    const plan = new FaultPlan<Api>().failCall('use', 1, 1).failCall('use', 1, 3);
+    expect(fakeCall(plan, 'use').result).toBe(3);
+  });
+
+  it('counts calls over its lifetime, so a fault planned for a past call never fires', () => {
+    const plan = new FaultPlan<Api>();
+    fakeCall(plan, 'create');
+    plan.failCall('create', 1, 2);
+    expect(fakeCall(plan, 'create')).toEqual({ result: 0, ran: 1 });
+    expect(plan.pending()).toEqual([{ api: 'create', nth: 1, code: 2 }]);
+  });
+
+  it('reports the per-API log, the call sequence and counts', () => {
+    const plan = new FaultPlan<Api>();
+    for (const api of ['create', 'use', 'use', 'destroy'] as const) fakeCall(plan, api);
+    expect(plan.sequence()).toEqual(['create', 'use', 'use', 'destroy']);
+    expect(plan.callsOf('use').map(({ nth, sequence }) => [nth, sequence])).toEqual([
+      [1, 2],
+      [2, 3],
     ]);
+    expect(plan.countOf('use')).toBe(2);
+    expect(plan.countOf('create')).toBe(1);
+    expect(new FaultPlan<Api>().countOf('use')).toBe(0);
   });
 
-  it('fires the first eligible rule; other matching rules count the call', () => {
-    const faults = plan().fail('open', 'A').fail('open', 'B', { skip: 1 });
-    expect(faults.next('open', [0])).toBe('A');
-    // B skipped the first call, so it fires on the second.
-    expect(faults.next('open', [0])).toBe('B');
-    expect(faults.next('open', [0])).toBeUndefined();
+  it('freezes logged calls', () => {
+    const plan = new FaultPlan<Api>();
+    fakeCall(plan, 'create');
+    expect(Object.isFrozen(plan.calls[0])).toBe(true);
   });
 
-  it('enumerates fault points by method and occurrence, optionally filtered', () => {
-    const faults = plan();
-    faults.next('open', [0]);
-    faults.next('release', [1]);
-    faults.next('open', [1]);
-    expect(faults.points()).toEqual([
-      { method: 'open', occurrence: 0 },
-      { method: 'release', occurrence: 0 },
-      { method: 'open', occurrence: 1 },
-    ]);
-    expect(faults.points(['open'])).toEqual([
-      { method: 'open', occurrence: 0 },
-      { method: 'open', occurrence: 1 },
-    ]);
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])('rejects call number %s', (nth) => {
+    expect(() => new FaultPlan<Api>().failCall('use', nth, 1)).toThrow(RangeError);
   });
 
-  it('fails exactly the call at a fault point', () => {
-    const faults = plan().failAt({ method: 'open', occurrence: 2 }, 'third');
-    expect([0, 1, 2, 3].map((i) => faults.next('open', [i]))).toEqual([
-      undefined,
-      undefined,
-      'third',
-      undefined,
-    ]);
+  it.each([0, 1.5, Number.NaN])(
+    'rejects injecting status %s (success or not an integer)',
+    (code) => {
+      const plan = new FaultPlan<Api>();
+      expect(() => plan.failCall('use', 1, code)).toThrow(/other than success \(0\)/);
+      expect(() => plan.failEveryCall('use', code)).toThrow(RangeError);
+    },
+  );
+
+  it('honors a custom success code', () => {
+    const plan = new FaultPlan<Api>({ successCode: 1 });
+    expect(plan.successCode).toBe(1);
+    expect(() => plan.failCall('use', 1, 1)).toThrow(/other than success \(1\)/);
+    expect(() => plan.failCall('use', 1, 0)).not.toThrow();
   });
 
-  it('names the rules that never fired', () => {
-    const faults = plan().fail('open', 'E', { times: 2 }).fail('release', 'R');
-    faults.next('open', [0]);
-    expect(faults.unfired).toEqual([
-      { method: 'open', remaining: 1 },
-      { method: 'release', remaining: 1 },
-    ]);
-    expect(() => {
-      faults.assertAllFired();
-    }).toThrow('Injected faults never fired: open (1 left), release (1 left)');
-  });
-
-  it('forgets rules and calls on clear', () => {
-    const faults = plan().fail('open', 'E');
-    faults.next('release', [1]);
-    faults.clear();
-    expect(faults.calls).toEqual([]);
-    expect(faults.next('open', [0])).toBeUndefined();
-  });
-
-  it.each([-1, 1.5, Number.NaN])('rejects skip or times of %s', (value) => {
-    expect(() => plan().fail('open', 'E', { skip: value })).toThrow(RangeError);
-    expect(() => plan().fail('open', 'E', { times: value })).toThrow(RangeError);
+  it('fails only the planned call in any call sequence (property)', () => {
+    const apis: readonly Api[] = ['create', 'use', 'destroy'];
+    assertProperty(
+      fc.property(
+        fc.array(fc.constantFrom(...apis), { minLength: 1, maxLength: 30 }),
+        fc.constantFrom(...apis),
+        fc.integer({ min: 1, max: 10 }),
+        fc.integer({ min: 1, max: 1000 }),
+        (sequence, api, nth, code) => {
+          const plan = new FaultPlan<Api>().failCall(api, nth, code);
+          const results = sequence.map((name) => fakeCall(plan, name).result);
+          const target = plan.calls.findIndex((call) => call.api === api && call.nth === nth);
+          results.forEach((result, index) => {
+            expect(result).toBe(index === target ? code : 0);
+          });
+          expect(plan.pending().length).toBe(target === -1 ? 1 : 0);
+        },
+      ),
+    );
   });
 });
 
-describe('causeChain', () => {
-  it('lists an error and its causes in order', () => {
-    const root = new Error('native');
-    const middle = new Error('mapped', { cause: root });
-    const top = new Error('top', { cause: middle });
-    expect(causeChain(top)).toEqual([top, middle, root]);
+describe('faultCases', () => {
+  it('pairs every API with every code, API-major', () => {
+    expect(faultCases(['create', 'use'], [1, 2])).toEqual([
+      { api: 'create', code: 1 },
+      { api: 'create', code: 2 },
+      { api: 'use', code: 1 },
+      { api: 'use', code: 2 },
+    ]);
+    expect(faultCases([], [1])).toEqual([]);
   });
+});
 
-  it('stops at non-objects and at cycles', () => {
-    expect(causeChain('text')).toEqual(['text']);
-    expect(causeChain(null)).toEqual([null]);
-    const a = new Error('a');
-    const b = new Error('b', { cause: a });
-    Object.assign(a, { cause: b });
-    expect(causeChain(b)).toEqual([b, a]);
-    const withPrimitiveCause = new Error('x', { cause: 7 });
-    expect(causeChain(withPrimitiveCause)).toEqual([withPrimitiveCause, 7]);
+describe('faultPoints', () => {
+  it('turns a recorded run into one fault point per call', () => {
+    const plan = new FaultPlan<Api>();
+    for (const api of ['create', 'use', 'create'] as const) fakeCall(plan, api);
+    expect(faultPoints(plan.calls)).toEqual([
+      { api: 'create', nth: 1 },
+      { api: 'use', nth: 1 },
+      { api: 'create', nth: 2 },
+    ]);
   });
 });

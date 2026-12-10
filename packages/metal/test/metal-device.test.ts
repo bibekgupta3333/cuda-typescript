@@ -104,7 +104,7 @@ describe('MetalDevice native failures', () => {
       cause: injected,
     });
     expect(context.native.liveHandleCount()).toBe(live);
-    context.native.faults.assertAllFired();
+    context.native.assertFaultsFired();
   });
 
   it.each(FAULT_CODES)('turns a failed queue creation (%s) into MetalError', (code) => {
@@ -136,7 +136,7 @@ describe('MetalDevice native failures', () => {
       // The failed read was not cached.
       using kernel = await context.device.compile(VECTOR_ADD);
       expect(kernel).toBeInstanceOf(Kernel);
-      expect(context.native.faults.callCount('deviceLimits')).toBe(2);
+      expect(context.native.faults.countOf('deviceLimits')).toBe(2);
     },
   );
 
@@ -169,12 +169,12 @@ describe('MetalDevice native failures', () => {
       code: NATIVE_ERROR_CODES.invalidHandle,
       message: 'no live device with handle 1',
     });
-    context.native.faults.fail('compilePipeline', { error: injected, settle: 'throw' });
+    context.native.fail('compilePipeline', { error: injected, settle: 'throw' });
     const pending = context.device.compile(VECTOR_ADD);
     const error: unknown = await pending.catch((thrown: unknown) => thrown);
     expect(error).toBeInstanceOf(CompileError);
     expect(error).toMatchObject({ code: NATIVE_ERROR_CODES.invalidHandle, cause: injected });
-    context.native.faults.assertAllFired();
+    context.native.assertFaultsFired();
   });
 
   it('warns, and still rejects with DisposedError, when the pipeline of a disposed device fails to release', async () => {
@@ -206,6 +206,6 @@ describe('MetalDevice native failures', () => {
       resource: 'Device',
       cause: injected,
     });
-    expect(context.native.faults.callCount('release')).toBe(1);
+    expect(context.native.faults.countOf('release')).toBe(1);
   });
 });

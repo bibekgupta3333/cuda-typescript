@@ -91,8 +91,9 @@ These follow spike S2 ([results](../../docs/research/spike-metal-completion.md),
   Command-buffer `timeout`, `pageFault`, `accessRevoked` and `deviceRemoved`
   become `DeviceLostError`. The full mapping is WBS 4.5.
 - **Fault injection (WBS 10.5a):** `test/support/fake-metal-native.ts` is an
-  in-memory addon that can fail any call with any code (a test-kit `FaultPlan`) and
-  post any completion record. Every failure the backend handles has a test, and
+  in-memory addon that can fail any call with any code (on the test-kit `FaultPlan`
+  and `HandleLedger`, [ADR 0010](../../docs/adr/0010-fault-injection-harness-placement.md))
+  and post any completion record. Every failure the backend handles has a test, and
   `test/fault-injection.test.ts` fails each native call of a vectorAdd round trip in
   turn and checks that no handle leaks ([testing guide](../../docs/guides/testing.md#fault-injection)).
 - **Lost completions:** the completed handler uses a record allocated before

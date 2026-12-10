@@ -89,8 +89,8 @@ describe('MetalBackend', () => {
     const backend = backendOn(native);
     await expect(backend.isAvailable()).resolves.toEqual({ available: true });
     await backend.isAvailable();
-    expect(native.faults.callCount('init')).toBe(1);
-    expect(native.faults.callCount('deviceCount')).toBe(1);
+    expect(native.faults.countOf('init')).toBe(1);
+    expect(native.faults.countOf('deviceCount')).toBe(1);
   });
 
   it('throws BackendUnavailableError with the reason and cause from devices()', () => {
@@ -134,7 +134,7 @@ describe('MetalBackend', () => {
     const native = new FakeMetalNative();
     disposeAll(backendOn(native).devices());
     disposeAll(backendOn(native).devices());
-    expect(native.faults.callCount('init')).toBe(1);
+    expect(native.faults.countOf('init')).toBe(1);
   });
 });
 
@@ -155,7 +155,7 @@ describe('MetalBackend native failures', () => {
       expect(error).toBeInstanceOf(BackendUnavailableError);
       expect(causeChain(error)).toContain(injected);
       expect(native.liveHandleCount()).toBe(0);
-      native.faults.assertAllFired();
+      native.assertFaultsFired();
     },
   );
 
@@ -171,7 +171,7 @@ describe('MetalBackend native failures', () => {
     const error = thrownBy(() => backendOn(native).devices());
     expect(error).toBeInstanceOf(BackendUnavailableError);
     expect(error).toMatchObject({ cause: injected });
-    native.faults.assertAllFired();
+    native.assertFaultsFired();
   });
 
   it.each(FAULT_CODES)('turns a failed openDevice (%s) into MetalError, then retries', (code) => {
@@ -197,23 +197,23 @@ describe('MetalBackend native failures', () => {
       code: NATIVE_ERROR_CODES.outOfRange,
       message: 'gone',
     });
-    native.faults.fail('openDevice', { error: injected }, { skip: 2 });
+    native.fail('openDevice', { error: injected }, 3);
     expect(thrownBy(() => backendOn(native).devices())).toMatchObject({ cause: injected });
     expect(native.liveHandleCount()).toBe(0);
     expect(native.released).toHaveLength(2);
-    native.faults.assertAllFired();
+    native.assertFaultsFired();
   });
 
   it.each(FAULT_CODES)('releases the handle when the device name cannot be read (%s)', (code) => {
     const native = new FakeMetalNative({ deviceNames: ['A', 'B'] });
     const injected = nativeError({ api: 'MTLDevice.name', code, message: 'x' });
-    native.faults.fail('deviceName', { error: injected }, { skip: 1 });
+    native.fail('deviceName', { error: injected }, 2);
     const error = thrownBy(() => backendOn(native).devices());
     expect(error).toBeInstanceOf(MetalError);
     expect(error).toMatchObject({ api: 'MTLDevice.name', code, cause: injected });
     // Both the first device and the half-opened second one are released.
     expect(native.liveHandleCount()).toBe(0);
-    native.faults.assertAllFired();
+    native.assertFaultsFired();
   });
 
   it('keeps the name error when releasing the unnamed handle fails too', () => {
@@ -234,6 +234,6 @@ describe('MetalBackend native failures', () => {
     expect(warning).toMatchObject({ code: 'GPU_RESOURCE_RELEASE_FAILED', cause: releaseError });
     // A leak is preferred to a double free: the handle is never released again.
     expect(native.liveHandleCount()).toBe(1);
-    native.faults.assertAllFired();
+    native.assertFaultsFired();
   });
 });

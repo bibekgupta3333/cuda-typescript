@@ -1,4 +1,4 @@
-import { type ArgsOf, FaultPlan, type MethodOf } from '@cuda-typescript/test-kit';
+import { FaultPlan, type FaultPoint, HandleLedger } from '@cuda-typescript/test-kit';
 
 import {
   COMMAND_BUFFER_STATUS,
@@ -50,7 +50,9 @@ export const injectedError = (api: string, code: string | number): Error =>
   });
 
 /** A call of the addon that a fault can fail. */
-export type NativeMethod = MethodOf<MetalNative>;
+export type NativeMethod = {
+  [K in keyof MetalNative]-?: MetalNative[K] extends (...args: never[]) => unknown ? K : never;
+}[keyof MetalNative];
 
 /**
  * One injected failure. `settle` matters only for `compilePipeline`, the one call that
@@ -94,21 +96,26 @@ interface NativeObject {
 
 /**
  * In-memory stand-in for the Metal addon and the Metal fault-injection harness
- * (WBS 10.5a). It keeps the addon's handle table (so {@link FakeMetalNative.liveHandleCount}
- * proves there are no leaks and no half-created objects), its argument and handle-kind
- * checks, and its error shape.
+ * (WBS 10.5a, ADR 0010). Its handles live in a test-kit {@link HandleLedger}, so
+ * {@link FakeMetalNative.liveHandleCount} and `handles.assertClean()` prove there are
+ * no leaks, no half-created objects and no double releases. It keeps the addon's
+ * handle-kind checks and error shape.
  *
- * - Any call can fail with any error ({@link FakeMetalNative.faults}, a test-kit
- *   {@link FaultPlan}): the next call, the n-th, every one, or those whose arguments
- *   match. A failed call has no effect, as in the addon.
+ * - Any call can fail with any addon error ({@link FakeMetalNative.fail}): the next
+ *   call, the n-th, or every one. The calls go through a test-kit {@link FaultPlan};
+ *   it works with integer statuses, so each injected error is registered under a
+ *   fault id that the plan returns as the call's status. A failed call has no effect,
+ *   as in the addon.
  * - Committed command buffers stay in flight until the test completes them
  *   ({@link FakeMetalNative.complete}) with any status and `MTLCommandBufferError`
  *   code, through the same callback the addon's completed handler uses; or until it
  *   drops them ({@link FakeMetalNative.drop}), which no completion follows.
  */
 export class FakeMetalNative implements MetalNative {
-  /** Which calls fail. Every call is recorded here, in order. */
-  public readonly faults = new FaultPlan<MetalNative, MetalFault>();
+  /** Which calls fail, by fault id. Every call is logged here, in order. */
+  public readonly faults = new FaultPlan<NativeMethod>();
+  /** Every handle handed out and not yet released. */
+  public readonly handles = new HandleLedger<Kind>({ firstHandle: 1n, stride: 1n });
   public readonly keepAliveCalls: boolean[] = [];
   public readonly dispatches: RecordedDispatch[] = [];
   public readonly released: NativeHandle[] = [];
@@ -118,9 +125,9 @@ export class FakeMetalNative implements MetalNative {
   readonly #deviceNames: readonly string[];
   readonly #autoComplete: boolean;
   readonly #objects = new Map<NativeHandle, NativeObject>();
+  readonly #injected = new Map<number, MetalFault>();
   readonly #inFlight: RecordedDispatch[] = [];
   #onComplete: ((record: CompletionRecord) => void) | undefined;
-  #nextHandle = 1;
 
   constructor(options: FakeMetalNativeOptions = {}) {
     this.#deviceNames = options.deviceNames ?? ['Fake GPU'];
@@ -129,7 +136,7 @@ export class FakeMetalNative implements MetalNative {
 
   /** The methods called so far, in order. */
   public get calls(): readonly NativeMethod[] {
-    return this.faults.calls.map(({ method }) => method);
+    return this.faults.sequence();
   }
 
   /** Dispatches committed but not yet completed, oldest first. */
@@ -137,9 +144,38 @@ export class FakeMetalNative implements MetalNative {
     return this.#inFlight;
   }
 
+  /**
+   * Makes call `nth` (counting from 1 over the fake's lifetime; default the next call)
+   * of `method` fail with `fault`, or every later call with `'every'`.
+   */
+  public fail(method: NativeMethod, fault: MetalFault, nth?: number | 'every'): this {
+    const id = this.#injected.size + 1;
+    this.#injected.set(id, fault);
+    if (nth === 'every') this.faults.failEveryCall(method, id);
+    else this.faults.failCall(method, nth ?? this.faults.countOf(method) + 1, id);
+    return this;
+  }
+
+  /** Makes the call at `point` (a `faultPoints` entry of an earlier run) fail with `fault`. */
+  public failAt(point: FaultPoint<NativeMethod>, fault: MetalFault): this {
+    return this.fail(point.api, fault, point.nth);
+  }
+
   /** Makes the next call of `method` fail with `error` (`compilePipeline` rejects). */
-  public failNext(method: NativeMethod, error: Error): void {
-    this.faults.fail(method, { error });
+  public failNext(method: NativeMethod, error: Error): this {
+    return this.fail(method, { error });
+  }
+
+  /**
+   * @throws Error if a fault planned for a specific call never fired: the test would
+   *   pass without reaching the failure it is about.
+   */
+  public assertFaultsFired(): void {
+    const unfired = this.faults.pending().filter(({ nth }) => nth !== 'every');
+    if (unfired.length > 0) {
+      const list = unfired.map(({ api, nth }) => `${api} #${String(nth)}`).join(', ');
+      throw new Error(`Injected faults never fired: ${list}`);
+    }
   }
 
   /**
@@ -261,7 +297,7 @@ export class FakeMetalNative implements MetalNative {
   ): Promise<CompiledPipeline> {
     // Like the addon: arguments and the device are checked at the call (a failure
     // throws), the compile finishes later (a failure rejects).
-    const fault = this.faults.next('compilePipeline', [device, source, entryPoint]);
+    const fault = this.#faultFor('compilePipeline', [device, source, entryPoint]);
     if (fault?.settle === 'throw') throw fault.error;
     this.#get(device, 'device');
     this.compileSource = source;
@@ -293,18 +329,20 @@ export class FakeMetalNative implements MetalNative {
 
   public release(handle: NativeHandle): void {
     this.#enter('release', [handle]);
-    if (!this.#objects.delete(handle)) {
+    const object = this.#objects.get(handle);
+    if (object === undefined || !this.handles.release(object.kind, BigInt(handle))) {
       throw nativeError({
         api: 'release',
         code: NATIVE_ERROR_CODES.invalidHandle,
         message: `unknown handle ${String(handle)}`,
       });
     }
+    this.#objects.delete(handle);
     this.released.push(handle);
   }
 
   public liveHandleCount(): number {
-    return this.#objects.size;
+    return this.handles.live().length;
   }
 
   async #compileLater(fault: MetalFault | undefined): Promise<CompiledPipeline> {
@@ -318,10 +356,16 @@ export class FakeMetalNative implements MetalNative {
     };
   }
 
-  /** Records the call and throws its injected fault, if any. */
-  #enter<M extends NativeMethod>(method: M, args: ArgsOf<MetalNative, M>): void {
-    const fault = this.faults.next(method, args);
+  /** Logs the call and throws its injected fault, if any. */
+  #enter(method: NativeMethod, args: readonly unknown[]): void {
+    const fault = this.#faultFor(method, args);
     if (fault !== undefined) throw fault.error;
+  }
+
+  /** Routes the call through the plan; returns the injected fault, if any. */
+  #faultFor(method: NativeMethod, args: readonly unknown[]): MetalFault | undefined {
+    const status = this.faults.call(method, args, () => this.faults.successCode);
+    return this.#injected.get(status);
   }
 
   #takeInFlight(id: number | undefined): RecordedDispatch {
@@ -332,8 +376,7 @@ export class FakeMetalNative implements MetalNative {
   }
 
   #put(object: NativeObject): NativeHandle {
-    const handle = this.#nextHandle;
-    this.#nextHandle += 1;
+    const handle = Number(this.handles.mint(object.kind));
     this.#objects.set(handle, object);
     return handle;
   }

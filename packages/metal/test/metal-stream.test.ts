@@ -271,7 +271,7 @@ describe('MetalStream native failures', () => {
     const error = await done;
     expect(error).toBeInstanceOf(LaunchError);
     expect(error).toMatchObject({ api: 'commandBuffer', cause: injected });
-    native.faults.assertAllFired();
+    native.assertFaultsFired();
   });
 
   it.each(Object.entries(COMMAND_BUFFER_ERROR).filter(([, code]) => code !== 0))(

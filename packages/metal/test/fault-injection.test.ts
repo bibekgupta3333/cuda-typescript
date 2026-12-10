@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GpuError, GpuResourceWarning } from '@cuda-typescript/core';
-import { causeChain } from '@cuda-typescript/test-kit';
+import { causeChain, faultPoints } from '@cuda-typescript/test-kit';
 
 import { NATIVE_ERROR_CODES } from '../src/index.js';
 import { FakeMetalNative, injectedError } from './support/fake-metal-native.js';
@@ -39,7 +39,7 @@ const freshNative = (): FakeMetalNative => new FakeMetalNative({ autoComplete: t
 // The dry run: every call the round trip makes is a fault point.
 const dryRun = freshNative();
 await vectorAddRoundTrip(dryRun);
-const POINTS = dryRun.faults.points();
+const POINTS = faultPoints(dryRun.faults.calls);
 
 const CODES = [NATIVE_ERROR_CODES.nilResult, 9] as const;
 const CASES = POINTS.flatMap((point) => CODES.map((code) => ({ ...point, code })));
@@ -50,7 +50,7 @@ afterEach(() => {
 
 describe('Metal fault sweep over a vectorAdd round trip', () => {
   it('makes every call the backend uses, and leaves nothing behind without faults', () => {
-    expect(new Set(POINTS.map(({ method }) => method))).toEqual(
+    expect(new Set(POINTS.map(({ api }) => api))).toEqual(
       new Set([
         'init',
         'deviceCount',
@@ -67,20 +67,20 @@ describe('Metal fault sweep over a vectorAdd round trip', () => {
         'release',
       ]),
     );
-    expect(dryRun.liveHandleCount()).toBe(0);
+    dryRun.handles.assertClean();
     expect(dryRun.inFlight).toHaveLength(0);
   });
 
   it.each(CASES)(
-    'fails $method #$occurrence with $code: typed error, cause kept, no leak',
-    async ({ method, occurrence, code }) => {
+    'fails $api #$nth with $code: typed error, cause kept, no leak',
+    async ({ api: method, nth, code }) => {
       const warnings: unknown[] = [];
       vi.spyOn(process, 'emitWarning').mockImplementation((warning) => {
         warnings.push(warning);
       });
       const native = freshNative();
       const injected = injectedError(method, code);
-      native.faults.failAt({ method, occurrence }, { error: injected });
+      native.failAt({ api: method, nth }, { error: injected });
 
       const outcome = await vectorAddRoundTrip(native).then(
         (result) => ({ result }),
@@ -89,7 +89,7 @@ describe('Metal fault sweep over a vectorAdd round trip', () => {
       // Let any completion still queued drain.
       await new Promise((resolve) => setImmediate(resolve));
 
-      native.faults.assertAllFired();
+      native.assertFaultsFired();
       if ('error' in outcome) {
         expect(outcome.error).toBeInstanceOf(GpuError);
         expect(causeChain(outcome.error)).toContain(injected);
@@ -103,11 +103,17 @@ describe('Metal fault sweep over a vectorAdd round trip', () => {
       if (method === 'release') {
         expect(warnings).toContainEqual(expect.any(GpuResourceWarning));
       }
-      expect(native.liveHandleCount()).toBe(method === 'release' ? 1 : 0);
+      if (method === 'release') {
+        // A leak is preferred to a double free: the handle whose release failed stays.
+        expect(native.liveHandleCount()).toBe(1);
+        expect(native.handles.invalidReleases).toEqual([]);
+      } else {
+        native.handles.assertClean();
+      }
       expect(native.inFlight).toHaveLength(0);
       const refs = native.keepAliveCalls.filter(Boolean).length;
       const unrefs = native.keepAliveCalls.length - refs;
-      expect(refs - unrefs).toBe(method === 'setKeepAlive' && occurrence === 1 ? 1 : 0);
+      expect(refs - unrefs).toBe(method === 'setKeepAlive' && nth === 2 ? 1 : 0);
     },
   );
 });

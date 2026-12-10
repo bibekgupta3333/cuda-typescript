@@ -48,15 +48,21 @@ export { DEFAULT_TOLERANCES, type ReferenceOperation } from './numeric/default-t
 export { vectorAdd } from './reference/vector-add.js';
 export { matmul, type MatmulShape } from './reference/matmul.js';
 export { SeededRandom } from './data/seeded-random.js';
-export { randomFloats, type RandomFloatsOptions, specialFloats } from './data/generators.js';
-// WBS 10.5a: backend-neutral fault-injection machinery (the fakes live with their backends).
+// WBS 10.5a/10.5b: backend-neutral fault-injection machinery. Backend fakes live with
+// their bindings (ADR 0010).
 export {
-  type ArgsOf,
+  type FaultCall,
   FaultPlan,
-  type FaultPoint,
-  type FaultRuleOptions,
-  type MethodOf,
-  type RecordedCall,
-  type UnfiredRule,
-} from './faults/fault-plan.js';
-export { causeChain } from './faults/cause-chain.js';
+  type FaultPlanOptions,
+  type PlannedFault,
+} from './fault/fault-plan.js';
+export { type FaultCase, faultCases, type FaultPoint, faultPoints } from './fault/fault-cases.js';
+export {
+  HandleLedger,
+  type HandleLedgerOptions,
+  type InvalidRelease,
+  type LiveHandle,
+} from './fault/handle-ledger.js';
+export { HandleLeakError } from './fault/handle-leak-error.js';
+export { causeChain } from './fault/cause-chain.js';
+export { randomFloats, type RandomFloatsOptions, specialFloats } from './data/generators.js';

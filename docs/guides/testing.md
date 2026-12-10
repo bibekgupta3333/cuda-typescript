@@ -149,8 +149,8 @@ fix into an example test, so it is checked on every run regardless of the seed.
 ## Fault injection
 
 Backends receive their native layer (CUDA bindings, Metal addon) through an
-interface. Tests replace it with a fake that can make any call fail with any
-native code, then assert:
+interface. Tests replace it with a fake that can make any call fail with any native
+code, then assert:
 
 - the right `GpuError` subclass, code, domain and API name are thrown, and the
   injected native error is in the cause chain (`causeChain(error)` from the test-kit);
@@ -159,18 +159,57 @@ native code, then assert:
 - `dispose()` still never throws; a failed release is a `GpuResourceWarning` and
   is never retried.
 
-The machinery is split ([ADR 0010](../adr/0010-fault-injection-harness-split.md)):
-`FaultPlan` in `packages/test-kit` decides which calls fail, and each backend's
-fake (Metal: `packages/metal/test/support/fake-metal-native.ts`) implements the
-native interface and owns a plan:
+This is how CUDA backend logic is tested on machines without an NVIDIA GPU. The
+harness is split by what it knows
+([ADR 0010](../adr/0010-fault-injection-harness-placement.md)):
+
+| Piece                             | Where                                    | What it does                                                                                                                               |
+| --------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `FaultPlan<Api>`                  | `@cuda-typescript/test-kit`              | `failCall(api, n, code)`, `failEveryCall(api, code)`; logs every call; `pending()` lists planned faults that never fired                   |
+| `HandleLedger`, `HandleLeakError` | `@cuda-typescript/test-kit`              | Handles a fake handed out, with reference counts; `assertClean()` throws on a leak or a release of a handle that wasn't live               |
+| `faultCases`, `faultPoints`       | `@cuda-typescript/test-kit`              | "Each call × each code" tables; one fault point per call of a recorded run, to fail every step in turn                                     |
+| `FakeCudaDriver` (WBS 10.5b)      | `@cuda-typescript/cuda-bindings/testing` | The full `CudaDriverApi`: `faults` (a `FaultPlan`), `handles` (a `HandleLedger`), init/context/handle checks like a single-threaded driver |
+
+`@cuda-typescript/cuda-bindings/testing` is a workspace-only export (it has only the
+`@cuda-typescript/source` condition), so packages such as `packages/cuda` can use the
+fake in tests without a dependency cycle through the test-kit.
+
+```ts
+import { CU_RESULT, CudaError } from '@cuda-typescript/cuda-bindings';
+import { FakeCudaDriver } from '@cuda-typescript/cuda-bindings/testing';
+import { faultPoints } from '@cuda-typescript/test-kit';
+
+// Record one clean run, then fail each of its calls in turn.
+const recorded = new FakeCudaDriver();
+createThings(recorded).dispose();
+for (const { api, nth } of faultPoints(recorded.faults.calls)) {
+  const driver = new FakeCudaDriver();
+  driver.faults.failCall(api, nth, CU_RESULT.codeOf('CUDA_ERROR_OUT_OF_MEMORY'));
+  expect(() => createThings(driver)).toThrow(CudaError);
+  expect(driver.faults.pending()).toEqual([]); // the planned failure was reached
+  driver.handles.assertClean(); // everything acquired before it was released
+}
+```
+
+An injected failure skips the fake's behavior, so a failed create writes no output
+and creates nothing, and a failed destroy releases nothing (prefer a leak). The NVRTC
+fake (WBS 3.3) can adopt the same `FaultPlan` with its own API names; Metal (10.5a)
+follows the same split.
+
+`FakeMetalNative` (WBS 10.5a) lives in `packages/metal/test/support/fake-metal-native.ts`.
+Its calls go through a `FaultPlan` and its handles through a `HandleLedger`. Metal
+failures are addon-shaped errors (`api`, `code`, maybe `domain`), not integer
+statuses, so the fake registers each injected error under a fault id that the plan
+returns as the call's status:
 
 ```ts
 const native = new FakeMetalNative();
 native.failNext('newBuffer', injected); // the next call
-native.faults.fail('openDevice', { error }, { skip: 1 }); // the second call
-native.faults.fail('bufferWrite', { error }, { times: Infinity }); // every call
-native.faults.fail('dispatch', { error }, { when: (queue) => queue === 3 }); // by argument
-native.faults.assertAllFired(); // a fault that never fired tests nothing
+native.fail('openDevice', { error }, 2); // the second call over the fake's lifetime
+native.fail('bufferWrite', { error }, 'every'); // every later call
+native.fail('compilePipeline', { error, settle: 'throw' }); // sync throw instead of reject
+native.assertFaultsFired(); // a fault that never fired tests nothing
+native.handles.assertClean(); // no leak, no double release
 ```
 
 Command-buffer failures go through the same callback as real completions:
@@ -178,12 +217,11 @@ Command-buffer failures go through the same callback as real completions:
 `MTLCommandBufferError` code, and `native.drop()` loses a completion.
 
 `packages/metal/test/fault-injection.test.ts` runs a whole vectorAdd round trip
-once, takes every native call it made (`faults.points()`), and reruns it failing
-each call in turn with two codes. That sweep checks the invariants above for every
-call, so a new native call in that path gets fault coverage automatically.
-
-This is also how CUDA backend logic is tested on machines without an NVIDIA GPU
-(WBS 10.5b).
+once, takes every native call it made (`faultPoints(native.faults.calls)`), and
+reruns it failing each call in turn with two codes. For every call it checks the
+invariants above, and that the injected error is in the thrown error's
+`causeChain` (or in a warning's, for a failed release or keep-alive unref). A new
+native call on that path gets fault coverage automatically.
 
 ## Hardware gating
 
