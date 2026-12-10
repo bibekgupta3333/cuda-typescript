@@ -173,6 +173,43 @@ describe('BackendRegistry probes that throw', () => {
   });
 });
 
+describe('BackendRegistry probes that return a malformed result', () => {
+  const prefix = 'isAvailable() returned an invalid result: ';
+
+  it.each([
+    [undefined, 'expected an object, got undefined'],
+    [null, 'expected an object, got null'],
+    [true, 'expected an object, got boolean'],
+    [{}, '`available` is not a boolean'],
+    [{ available: 'yes' }, '`available` is not a boolean'],
+    [{ available: false }, '`available` is false without a string `reason`'],
+    [{ available: false, reason: 42 }, '`available` is false without a string `reason`'],
+  ])('records %j as unavailable', async (resolves, problem) => {
+    const fallback = new ProbeBackend('fallback');
+    const registry = registryOf([
+      [new ProbeBackend('buggy', { resolves }), 2],
+      [fallback, 1],
+    ]);
+    await expect(registry.select()).resolves.toBe(fallback);
+    await expect(registry.availability('buggy')).resolves.toEqual({
+      available: false,
+      reason: prefix + problem,
+    });
+  });
+
+  it('keeps only the Availability fields of a well-formed result', async () => {
+    const registry = registryOf([
+      [new ProbeBackend('extra', { resolves: { available: true, reason: 'ignored' } }), 1],
+      [new ProbeBackend('down', { resolves: { available: false, reason: 'off', x: 1 } }), 0],
+    ]);
+    await expect(registry.availability('extra')).resolves.toStrictEqual({ available: true });
+    await expect(registry.availability('down')).resolves.toStrictEqual({
+      available: false,
+      reason: 'off',
+    });
+  });
+});
+
 describe('BackendRegistry.availability', () => {
   it('resolves the cached probe result of a registered backend', async () => {
     const registry = registryOf([[unavailable('fake', 'no device'), 0]]);

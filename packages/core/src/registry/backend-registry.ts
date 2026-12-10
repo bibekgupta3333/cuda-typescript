@@ -188,7 +188,7 @@ export class BackendRegistry {
 
 const runProbe = async (backend: Backend): Promise<Probe> => {
   try {
-    return { availability: await backend.isAvailable() };
+    return { availability: checkAvailability(await backend.isAvailable()) };
   } catch (error) {
     return {
       availability: { available: false, reason: `isAvailable() threw: ${messageOf(error)}` },
@@ -196,3 +196,26 @@ const runProbe = async (backend: Backend): Promise<Probe> => {
     };
   }
 };
+
+/**
+ * Accepts only a well-formed {@link Availability}; anything else (a buggy backend)
+ * becomes unavailable with a reason that says what was wrong. Returns a fresh object.
+ */
+const checkAvailability = (value: unknown): Availability => {
+  if (typeof value !== 'object' || value === null) {
+    return invalid(`expected an object, got ${value === null ? 'null' : typeof value}`);
+  }
+  const { available, reason } = value as {
+    readonly available?: unknown;
+    readonly reason?: unknown;
+  };
+  if (available === true) return { available: true };
+  if (available !== false) return invalid('`available` is not a boolean');
+  if (typeof reason !== 'string') return invalid('`available` is false without a string `reason`');
+  return { available: false, reason };
+};
+
+const invalid = (problem: string): Availability => ({
+  available: false,
+  reason: `isAvailable() returned an invalid result: ${problem}`,
+});

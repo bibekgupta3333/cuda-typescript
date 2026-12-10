@@ -155,7 +155,10 @@ and picks one. The umbrella package (WBS 5.1) owns the default instance.
 - `isAvailable()` must not throw, but the registry doesn't trust it: a throw or
   rejection counts as unavailable with the reason `isAvailable() threw: <message>`,
   and the error is kept as the `cause` of the `BackendUnavailableError` (an
-  `AggregateError` when selecting by priority).
+  `AggregateError` when selecting by priority). A resolved value that isn't a
+  well-formed `Availability` (not an object, no boolean `available`, or
+  `available: false` without a string `reason`) counts as unavailable with the
+  reason `isAvailable() returned an invalid result: <problem>`.
 
 ## Capabilities (initial list)
 
