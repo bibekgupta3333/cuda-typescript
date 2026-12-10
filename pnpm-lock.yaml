@@ -57,7 +57,11 @@ importers:
         specifier: workspace:*
         version: link:../cuda-bindings
 
-  packages/cuda-bindings: {}
+  packages/cuda-bindings:
+    dependencies:
+      '@cuda-typescript/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/cuda-typescript:
     dependencies:

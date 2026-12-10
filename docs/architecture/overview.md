@@ -12,8 +12,8 @@ dependency changes.
   @cuda-typescript/cuda   @cuda-typescript/metal      backends: implement the core contracts
           |         \          |      \
           v          v         v       v
-@cuda-typescript/   @cuda-typescript/core             contracts, registry, lifecycle, errors (no native code)
-  cuda-bindings
+@cuda-typescript/ -> @cuda-typescript/core            contracts, registry, lifecycle, errors (no native code)
+  cuda-bindings       (errors only)
           |                    |
           v                    v
  koffi FFI -> libcuda,   native/ Objective-C++ N-API addon -> Metal.framework, MetalPerformanceShaders
@@ -30,6 +30,8 @@ dependency changes.
 | `@cuda-typescript/test-kit` (private) | test     | none                                   | everywhere: shared backend suite, fakes, hardware gating |
 
 **Rule:** the core package never imports a backend. Backends import core.
+`cuda-bindings` also imports core, only for the `GpuError` hierarchy (its
+`LibraryNotFoundError` and `CudaError` extend core errors); core never imports it.
 User code imports `cuda-typescript`, or core plus one backend for a smaller
 install.
 
