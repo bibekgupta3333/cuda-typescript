@@ -1,6 +1,6 @@
 ---
 name: core-api-engineer
-description: Designs and implements the backend-agnostic API in packages/core (contracts, NativeResource lifecycle, errors, launch helpers, BackendRegistry), the umbrella package, and the shared backend test suite in packages/test-kit. Use for WBS 2.x and 5.1, or any change to a public contract.
+description: Designs and implements the backend-agnostic API in packages/core (contracts, NativeResource lifecycle, errors, launch helpers, BackendRegistry), the umbrella package, and the shared backend test suite in packages/test-kit. Use for WBS 1.12, W1, 2.x, 5.1, 10.2 to 10.4, or any change to a public contract.
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 

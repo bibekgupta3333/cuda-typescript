@@ -40,8 +40,8 @@ Every document in the project is listed here. If you add a document, link it her
 1. **Docs change in the same PR as the code.** A PR that changes behavior,
    a public API, a package boundary or a workflow updates the matching doc.
 2. **Decisions go in ADRs.** Anything that would make a new contributor ask "why
-   is it like this?" gets an ADR in `adr/`. Accepted ADRs are never edited
-   except to mark them superseded.
+   is it like this?" gets an ADR in `adr/`. Accepted ADRs are edited only as
+   the [ADR rules](adr/README.md) allow (status line and one `See also:` line).
 3. **The WBS is the plan of record.** Update task status in the same PR as the
    work.
 4. **Research notes carry a date** and record what was verified and how.

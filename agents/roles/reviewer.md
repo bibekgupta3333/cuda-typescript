@@ -17,9 +17,11 @@ Check:
 3. Errors: native codes kept; nothing swallowed; `dispose` never throws.
 4. Standards (`docs/standards/coding-standards.md`): OOP/functional split,
    DRY (duplicated tables or logic), naming, TSDoc on exports.
-5. Docs: matching doc, ADR, WBS row, `MEMORY.md` gotcha, and a changeset for
+5. Testability: logic never lives in `*.native.ts` adapters (they are excluded
+   from the PR coverage gate); native layers are injected.
+6. Docs: matching doc, ADR, WBS row, `MEMORY.md` gotcha, and a changeset for
    package changes.
-6. Tests (Definition of Done in `docs/plan/wbs.md`): every new behavior and
+7. Tests (Definition of Done in `docs/plan/wbs.md`): every new behavior and
    every handled error path is tested; bug fixes include a reproducing test;
    the right levels are used (unit, type-level, property, fault injection,
    shared suite); hardware-gated where needed, with a recorded hardware run;

@@ -60,6 +60,8 @@ functions where something is a **transformation**. Choose by what the code is:
 ## Modules and naming
 
 - ESM only, named exports only (no `export default`). One public class per file.
+- Code that calls a real native library lives only in thin `*.native.ts`
+  adapters (no logic) behind an injected interface (WBS 10.15).
 - Files are `kebab-case.ts`; classes `PascalCase`; functions and variables
   `camelCase`; constants for fixed tables `UPPER_SNAKE_CASE`.
 - Each package has exactly one public entry point, `src/index.ts`. Anything it doesn't export is

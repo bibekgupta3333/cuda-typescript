@@ -28,6 +28,7 @@ pnpm check                                      # format check + lint + build + 
 pnpm build                                      # tsc -b, dependency order
 pnpm test                                       # all Vitest projects
 pnpm test:coverage                              # with coverage gates (part of pnpm check)
+pnpm test:hw:metal                              # hardware run on Apple Silicon (also test:hw:cuda)
 pnpm vitest run --project @cuda-typescript/core # one package
 pnpm vitest run path/to/file.test.ts -t "name"  # one file / one test
 pnpm lint:fix && pnpm format
@@ -43,6 +44,7 @@ pnpm changeset                                  # record a package change
 | `packages/cuda`            | `CudaBackend` implementing core                                                                   |
 | `packages/metal`           | `MetalBackend` + Objective-C++ N-API addon in `native/`                                           |
 | `packages/cuda-typescript` | Umbrella: re-exports core, registers available backends                                           |
+| `packages/test-kit`        | Planned (WBS 1.12), private: shared backend suite, fakes for fault injection, hardware gating     |
 
 Workspace packages resolve each other from `src/` through the
 `@cuda-typescript/source` export condition (tests need no build).

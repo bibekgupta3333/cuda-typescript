@@ -1,6 +1,7 @@
 # 0003. CUDA through koffi FFI with runtime library loading
 
 - Status: Accepted
+- See also: [ADR 0009](0009-cuda-completion-via-host-callbacks.md) (proposed) would partially supersede this ADR (the CUDA blocking-call mechanism).
 - Date: 2026-12-09
 
 ## Context
