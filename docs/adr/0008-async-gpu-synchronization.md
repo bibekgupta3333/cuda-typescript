@@ -1,7 +1,7 @@
 # 0008. GPU waits are Promises; never block the event loop
 
 - Status: Accepted
-- See also: [ADR 0009](0009-cuda-completion-via-host-callbacks.md) (proposed) would change the CUDA blocking-call mechanism.
+- See also: [ADR 0009](0009-cuda-completion-via-host-callbacks.md) (proposed) would supersede this ADR in full (it restates the async policy for both backends).
 - Date: 2026-12-09
 
 ## Context

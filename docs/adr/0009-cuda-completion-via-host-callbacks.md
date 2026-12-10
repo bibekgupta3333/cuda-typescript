@@ -103,8 +103,9 @@ Sources:
     never runs user JS. It loads koffi and makes the context current once.
     - It waits for events created with `CU_EVENT_BLOCKING_SYNC`, so it sleeps
       instead of spinning a CPU core.
-    - It serves each stream's waits in order, so a slow stream never delays
-      another stream's completion.
+    - It sweeps the oldest pending event of every stream with `cuEventQuery`,
+      and blocks in `cuEventSynchronize` only when a single stream has waits
+      pending, so a slow stream never delays another stream's completion.
     - It posts results back by message.
   - Rejected: `cuStreamAddCallback`. It does receive the status, but NVIDIA has
     slated it for deprecation and removal.
@@ -115,10 +116,20 @@ Sources:
   - new work is refused;
   - recovery is `device.reset()`, which calls `cuDevicePrimaryCtxReset`
     (WBS 2.10, 3.9).
-- **Release:** device memory is freed with `cuMemFreeAsync` on the stream that
-  last used it, or with `cuMemFree` after that stream's last recorded event has
-  completed. Modules and streams are destroyed only after their last recorded
-  event (WBS 3.11).
+- **Release:** each resource tracks its last-use event on every stream that
+  touched it (WBS 3.11).
+  - **Device memory**, when the device reports
+    `CU_DEVICE_ATTRIBUTE_MEMORY_POOLS_SUPPORTED`: the freeing stream first waits
+    on each of those events with `cuStreamWaitEvent`, then calls
+    `cuMemFreeAsync`.
+  - **Device memory otherwise**, or if `cuMemFreeAsync` returns
+    `CUDA_ERROR_NOT_SUPPORTED`: `cuMemFree` runs once all of those events have
+    completed. Whether `cuMemFree` still synchronizes the context is S1
+    question 4.
+  - **Modules:** unloaded only after all of their last-use events have
+    completed.
+  - **Streams:** `cuStreamDestroy` is safe to call at once, because the driver
+    defers the stream's release until its work completes.
 - **Compile:** NVRTC needs no context, so `nvrtcCompileProgram` runs through
   koffi async.
   - If the device's `sm_XX` is in `nvrtcGetSupportedArchs`, NVRTC emits CUBIN,
@@ -126,7 +137,9 @@ Sources:
   - If the device is newer than this NVRTC supports, NVRTC emits PTX for the
     newest supported architecture, and the driver JIT-compiles it at load. The
     load runs on option B's worker, or fails with a clear `CompileError` if no
-    off-thread path exists (WBS 3.3).
+    off-thread path exists (WBS 3.3). Under option A, a GPU newer than the
+    installed NVRTC therefore needs a newer NVRTC; the getting-started guide
+    (WBS 5.5) states this.
 
 **Metal mechanism (summary; WBS 4.2 and 4.5):**
 
@@ -168,6 +181,8 @@ Sources:
 
 - **Accept A** if all of these hold:
   - completion latency p99 under 1 ms;
+  - CPU use from the 2 ms `cuEventQuery` poll and callbacks under 5% of one core
+    while waits are pending;
   - every pending wait rejects within 2 ms of a context error (one poll interval);
   - no deadlock, and no GPU stall over 1 ms, under the busy event loop defined in
     question 1.
