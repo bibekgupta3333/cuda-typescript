@@ -99,7 +99,7 @@ import { check, DRIVER_FLAGS, loadCudaDriver, type Out } from '@cuda-typescript/
 
 const { handle: cu } = loadCudaDriver(); // throws LibraryNotFoundError without a driver
 check(cu.cuInit(0), 'cuInit');
-const version: Out<number> = [];
+const version: Out<number> = [null]; // koffi writes into index 0
 check(cu.cuDriverGetVersion(version), 'cuDriverGetVersion');
 ```
 
@@ -108,13 +108,18 @@ check(cu.cuDriverGetVersion(version), 'cuDriverGetVersion');
   `cuMemAllocAsync`/`cuMemFreeAsync` and pinned `cuMemHostAlloc`), async copies, modules,
   `cuLaunchKernel`, streams (`cuStreamWaitEvent`), events (record, query, synchronize) and
   `cuLaunchHostFunc`. Methods return the raw `CUresult`; output parameters are one-element
-  arrays (`Out<T>`).
+  arrays (`Out<T>`): pass `[null]`, because koffi writes only into an existing slot (`[]` stays
+  empty). Handles are `bigint` addresses at run time (koffi 3.5), branded by kind in the types,
+  and NULL is `null`.
 - `check(result, api)` is the only status check: it returns on `CUDA_SUCCESS` and otherwise
   throws `CudaError` with the code unchanged. Query calls branch on `CUDA_ERROR_NOT_READY`
   first.
 - `DRIVER_DECLARATIONS` is the koffi declaration table (method → C signature with the exported
-  symbol, such as `cuMemAlloc_v2`, plus a `blocking` flag). Only `cuEventSynchronize` is
-  blocking, and it must never run on a JS thread ([ADR 0009](../../docs/adr/0009-cuda-completion-via-host-callbacks.md)).
+  symbol, such as `cuMemAlloc_v2`, plus a `mayBlock` flag). `mayBlock` marks calls that can
+  wait for GPU work or run long host work: `cuEventSynchronize` (always waits; worker only),
+  `cuMemFree`, `cuMemFreeHost`, `cuModuleLoadData` (PTX JIT) and `cuDevicePrimaryCtxReset`. On a
+  JS thread they are allowed only when the wait is known to be bounded
+  ([ADR 0009](../../docs/adr/0009-cuda-completion-via-host-callbacks.md)).
   `DRIVER_TYPES` declares the handle and alias types; `DRIVER_FLAGS` holds the event, stream
   and host-allocation flags.
 - Async copies accept only `HostPointer` (memory from `cuMemHostAlloc`), so pageable JS memory
