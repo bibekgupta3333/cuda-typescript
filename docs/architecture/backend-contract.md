@@ -237,9 +237,8 @@ throws `DisposedError`, before anything is enqueued.
   `f32` values round to the nearest `f32`, like `Float32Array`; `NaN` and
   infinities pass through.
 
-No backend implements `Stream.launch` yet (W2 for Metal, WBS 3.x for CUDA);
-both call these helpers when they do, and the shared suite (2.6) covers them
-through its launch-validation item below.
+`MetalStream.launch` (W2) calls these helpers; the CUDA backend will (WBS 3.x).
+The shared suite (2.6) covers them through its launch-validation item below.
 
 ## Capabilities (initial list)
 
@@ -269,3 +268,56 @@ One suite, run against each backend that is available on the host:
   work, sets `device.state` to `lost`, and `reset()` restores it (WBS 2.10);
 - dispose during in-flight work, after an abort, and on a lost device neither
   blocks nor throws, and in-flight results stay correct (WBS 2.11).
+
+### How the suite runs
+
+The suite is `describeBackendSuite(harness)` in `packages/test-kit`
+(`src/suite/`). The test-kit never imports a backend: each backend package
+calls it from its own tests with a harness that creates the backend, so there
+is no dependency cycle. The fake in-memory backend (`FakeBackend`, WBS 2.7)
+passes it in every PR (`packages/test-kit/test/fake-backend.suite.test.ts`);
+Metal runs it from `packages/metal/test/shared-suite.test.ts`, on real hardware
+where Metal is available and skipped with the reason elsewhere.
+
+The suite compiles its own programs (`SUITE_PROGRAMS`: `vectorAdd`, `affine`,
+`spin`, `echoScalars`, with CUDA C++ and MSL source); the fake runs the same
+kernels as CPU built-ins. `spin` runs a 32-bit LCG long enough to keep a
+stream busy (about 130 ms on an Apple M4 Pro), so ordering, abort, timeout and
+dispose-during-work cases have real work in flight, and its CPU reference
+(`spinU32`) checks that abandoned work still completed correctly.
+
+| Shared-suite item                       | Cases                                                                                                                                                                                                                                              |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Allocation and round-trip copies        | `allocate` argument errors; a failed allocation is a `GpuError` with the native code; typed arrays, offset views, `DataView` and 3 MiB round-trips; partial writes; oversized copies reject (never throw) with `RangeError`                        |
+| Compile errors surface the compiler log | `CompileError` with a non-empty log for invalid source and for a missing entry point; `UnsupportedKernelLanguageError` for a program without the backend's dialect                                                                                 |
+| vectorAdd correctness                   | 1 to 100,003 elements bit-exact against the CPU reference; every `Dim3` form; `i32`/`u32`/`f32`/`u64` scalars reach the kernel bit-exactly                                                                                                         |
+| Launch-config and kernel-arg validation | Each invalid config and argument class; limits named in the message (`maxBlockDim`, `maxThreadsPerBlock`, `maxSharedMemoryBytes`); a buffer or kernel of another backend is a `TypeError`; a rejected launch enqueues nothing                      |
+| `device(n)` out of range                | `RangeError` for negative, fractional, non-finite and too-large ordinals                                                                                                                                                                           |
+| Dispose and use-after-dispose           | Idempotent `dispose()` and `using` for every resource; `DisposedError` naming the contract (thrown by sync methods, a rejection from async ones); a failed native release (harness fault injection) warns once with the native code on the `cause` |
+| Events and stream ordering              | 200 launches in submission order; copies with `{ stream }` wait for the stream's work; copies without a stream wait for launches using the buffer; two streams run independently. Events: `it.todo` until `GpuEvent` exists (WBS 2.1)              |
+| Abort and timeout of every wait (2.9)   | Already-aborted `synchronize`/`read`/`write`/`compile`; abort and timeout during work, after which the work still completes; disposing after an abort                                                                                              |
+| Device failure (2.10)                   | `it.todo` until `device.state` and `reset()` exist                                                                                                                                                                                                 |
+| Dispose during in-flight work (2.11)    | Disposing a queued launch's kernel and inputs, and a stream with work in flight, takes under half the time to completion and the results stay correct. Lost device: `it.todo` (2.10)                                                               |
+
+A backend that doesn't implement a feature yet lists it in the harness's `gaps`
+with its follow-up (only `waitOptions` so far). Those cases still run, as
+expected failures (`it.fails`), so the run turns red when the feature starts
+working and the stale gap must be removed. A suite run against a fake that
+ignores `WaitOptions` proves the cases catch the gap.
+
+### Contract gaps the suite exposed (WBS 2.6, 2026-12-10)
+
+Run on an Apple M4 Pro (macOS 26.4), `MetalBackend` passes every case except
+the known gap below. Follow-ups:
+
+- **`WaitOptions` are ignored by Metal** (`synchronize`, `read`, `write`,
+  `compile`): listed as a gap; WBS 2.9 implements them and removes the entry.
+- **Default ordering of a copy without `stream`** is unspecified in the TSDoc
+  ("the backend's default ordering"). The suite assumes what the Metal mapping
+  documents: the copy waits for every launch that uses the buffer. WBS 2.1 must
+  write this into `Buffer.write/read`, and CUDA (3.8) must honor it or declare it.
+- **A buffer or kernel from another backend** is rejected with `TypeError` by
+  Metal and the fake; the TSDoc of `Stream.launch` doesn't say so yet (WBS 2.1).
+- **Events (`GpuEvent`, `Stream.record`) and device failure** (`state`,
+  `reset()`, `DeviceLostError`) have no contract API yet, so their cases are
+  `it.todo` naming WBS 2.1 and 2.10.
