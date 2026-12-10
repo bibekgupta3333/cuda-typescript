@@ -135,6 +135,61 @@ the same discovery code users run.
 
 To force a backend locally, set `CUDA_TS_BACKEND=cuda|metal`.
 
+## Numerical correctness
+
+GPU results are compared with CPU references from `@cuda-typescript/test-kit`
+(WBS 10.4), never with hand-typed literals:
+
+```ts
+import {
+  assertClose,
+  DEFAULT_TOLERANCES,
+  randomFloats,
+  vectorAdd,
+} from '@cuda-typescript/test-kit';
+
+const a = randomFloats({ dtype: 'f32', length: 1024, seed: 1 });
+const b = randomFloats({ dtype: 'f32', length: 1024, seed: 2 });
+const actual = await runVectorAddOnGpu(a, b); // Float32Array read back from the device
+assertClose(actual, vectorAdd(a, b), DEFAULT_TOLERANCES.vectorAdd.f32);
+```
+
+| Utility                                      | What it does                                                                                                                                                |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vectorAdd(a, b)`                            | Element-wise sum, correctly rounded to the element dtype                                                                                                    |
+| `matmul(a, b, { m, n, k })`                  | Naive row-major `C = A × B`; each dot product accumulated in f64 in order and rounded once                                                                  |
+| `randomFloats({ dtype, length, seed, ... })` | Deterministic uniform values in `[min, max]` (default `[-1, 1]`) from `SeededRandom` (xoshiro128\*\*); the same seed gives the same array on every platform |
+| `specialFloats(dtype)`                       | NaN, ±0, ±Infinity, subnormals, the smallest normal, 1 + epsilon and the largest finite value                                                               |
+| `UlpTolerance(maxUlps)`                      | Accepts values at most `maxUlps` representable values apart (`ulpDistance`)                                                                                 |
+| `RelAbsTolerance({ rtol, atol })`            | Accepts `\|actual - expected\| <= atol + rtol * \|expected\|` (NumPy `isclose`; `expected` is the reference)                                                |
+| `assertClose(actual, expected, tolerance)`   | Throws `ToleranceError` naming the mismatch count and the first mismatching index with both values and their ulp, absolute and relative errors              |
+| `compareClose(...)`                          | The same comparison, returned as a report instead of thrown                                                                                                 |
+
+Rules every tolerance applies before its own bound:
+
+- NaN matches only NaN, so NaNs must appear at the same indices.
+- `+0` matches `-0`.
+- An infinity matches only the same infinity, never the largest finite value.
+- Ulp distance counts representable values on both sides of zero: the smallest
+  positive and smallest negative subnormal are 2 ulps apart.
+
+### Default tolerances
+
+`DEFAULT_TOLERANCES` holds the starting points below. WBS 10.9 tunes them
+against both backends and records the final values here; change this table and
+`packages/test-kit/src/numeric/default-tolerances.ts` together.
+
+| Operation   | f32                      | f64 (CUDA only; Metal has no f64) | Why                                                                                                                                                                                                                   |
+| ----------- | ------------------------ | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vectorAdd` | 0 ulps                   | 0 ulps                            | IEEE 754 addition is correctly rounded on both GPUs and in the reference                                                                                                                                              |
+| `matmul`    | `rtol 1e-4`, `atol 1e-4` | `rtol 1e-12`, `atol 1e-12`        | The GPU accumulates in the element dtype in its own order; the reference accumulates in f64. Stated for inputs in `[-1, 1]` and `k <= 1024` (a unit test checks f32 accumulation in both orders passes at `k = 1024`) |
+
+Keep inputs free of subnormals unless the test is about them: Metal may flush
+subnormals to zero, which is millions of ulps from the reference. The default
+`randomFloats` range produces none in practice. Use fixed seeds so a failure
+reproduces; if a test derives seeds at run time, put the seed in the assertion
+message.
+
 ## Hardware matrix
 
 | Backend | Verified on                                                 | CI                                                                                                                                                                                                                                                                                                                     |
@@ -150,7 +205,7 @@ and Node version in the PR description.
 - Write the test before or with the fix; reproduce bugs in a test first.
 - No sleeps in tests; wait on events or promises.
 - Compare floating-point results within an explicit tolerance against a CPU reference
-  (tolerances per dtype/operation are documented here once WBS 10.9 lands).
+  (see [default tolerances](#default-tolerances); WBS 10.9 finalizes them).
 - A skipped hardware test is not a pass. Hardware tasks need a recorded hardware run.
 - Test behavior through public APIs; don't assert on private fields.
 - Every error path the code handles has a test, not only the happy path.

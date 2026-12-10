@@ -22,3 +22,30 @@ export {
   type PropertyParameters,
   propertyParameters,
 } from './property/property-parameters.js';
+// WBS 10.4: numerics, CPU references and deterministic data.
+export {
+  allocateFloats,
+  dtypeOf,
+  elementAt,
+  FLOAT_DTYPES,
+  type FloatArray,
+  type FloatArrayOf,
+  type FloatDType,
+  type FloatDTypeInfo,
+} from './numeric/float-dtype.js';
+export { ulpDistance } from './numeric/ulp.js';
+export { Tolerance } from './numeric/tolerance.js';
+export { UlpTolerance } from './numeric/ulp-tolerance.js';
+export { RelAbsTolerance, type RelAbsToleranceOptions } from './numeric/rel-abs-tolerance.js';
+export {
+  assertClose,
+  compareClose,
+  type ComparisonReport,
+  type Mismatch,
+} from './numeric/compare.js';
+export { ToleranceError } from './numeric/tolerance-error.js';
+export { DEFAULT_TOLERANCES, type ReferenceOperation } from './numeric/default-tolerances.js';
+export { vectorAdd } from './reference/vector-add.js';
+export { matmul, type MatmulShape } from './reference/matmul.js';
+export { SeededRandom } from './data/seeded-random.js';
+export { randomFloats, type RandomFloatsOptions, specialFloats } from './data/generators.js';
