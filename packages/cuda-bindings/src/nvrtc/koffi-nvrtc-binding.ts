@@ -45,7 +45,7 @@ const bindOne = (library: KoffiLibrary, declaration: NvrtcDeclaration): unknown 
     return declaration.async ? promisify(fn) : fn;
   } catch (cause) {
     throw new BackendUnavailableError(
-      `NVRTC has no usable ${symbolOf(declaration)}; NVRTC from CUDA 12 or newer is required.`,
+      `NVRTC has no usable ${symbolOf(declaration)}; a supported NVRTC is required.`,
       { api: symbolOf(declaration), cause },
     );
   }
@@ -56,8 +56,8 @@ const bindOne = (library: KoffiLibrary, declaration: NvrtcDeclaration): unknown 
  * `async` (only `nvrtcCompileProgram`) return a `Promise` and run on a libuv worker
  * thread. Call {@link declareNvrtcTypes} first.
  *
- * @throws {BackendUnavailableError} if the library lacks a symbol (an NVRTC older than
- *   CUDA 12); `cause` is koffi's error.
+ * @throws {BackendUnavailableError} if the library lacks a symbol (an unsupported,
+ *   too-old NVRTC); `cause` is koffi's error.
  */
 export const bindNvrtc = (library: KoffiLibrary): NvrtcApi => {
   const bound = Object.entries(NVRTC_DECLARATIONS).map(

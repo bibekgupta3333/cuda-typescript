@@ -56,7 +56,8 @@ export const archOf = (capability: ComputeCapability): number => {
   return major * 10 + minor;
 };
 
-const smName = (arch: number): string => `sm_${String(arch)}`;
+/** `sm_XX` for an encoded architecture (86 → `sm_86`). */
+export const smName = (arch: number): string => `sm_${String(arch)}`;
 const computeName = (arch: number): string => `compute_${String(arch)}`;
 
 const describeArchs = (archs: readonly number[]): string =>
