@@ -2,7 +2,7 @@
 
 Low-level, close-to-C bindings for the CUDA Driver API and NVRTC, and runtime discovery of the NVIDIA libraries (the equivalent of `cuda.pathfinder` + `cuda.bindings`).
 
-Status: pathfinder (WBS 3.1), result-code tables (WBS 3.4) and the Driver API binding interface (WBS 3.2a) done; hardware verification of the Driver API (WBS 3.2b) is pending. See [the WBS](../../docs/plan/wbs.md) for the plan and [the docs index](../../docs/README.md).
+Status: pathfinder (WBS 3.1), result-code tables (WBS 3.4) and the Driver API binding interface (WBS 3.2a) done; hardware verification of the Driver API (WBS 3.2b) is pending. The NVRTC bindings (WBS 3.3) are in progress: the interface, compiler and architecture selection are unit-tested, and nothing has run against a real `libnvrtc` yet. See [the WBS](../../docs/plan/wbs.md) for the plan and [the docs index](../../docs/README.md).
 
 ## Pathfinder (WBS 3.1)
 
@@ -114,3 +114,68 @@ check(cu.cuDriverGetVersion(version), 'cuDriverGetVersion');
   koffi parses every signature. Nothing here has run against a real driver yet (WBS 3.2b).
 - koffi is pinned at 3.5.0. pnpm skips its install script (`allowBuilds: koffi: false` in
   `pnpm-workspace.yaml`), because the prebuilt binaries come from its optional dependencies.
+
+## NVRTC bindings (WBS 3.3, in progress)
+
+```ts
+import { loadNvrtc, NvrtcCompiler } from '@cuda-typescript/cuda-bindings';
+
+const compiler = new NvrtcCompiler(loadNvrtc().handle); // throws LibraryNotFoundError without NVRTC
+const { target, image, log } = await compiler.compile(source, {
+  capability: { major: 8, minor: 6 }, // from cuDeviceGetAttribute
+  offThreadJit: false, // true only if PTX can be loaded off the JS thread (ADR 0009 option B)
+  options: ['-std=c++17'],
+});
+```
+
+- `NvrtcApi` is the subset the backend needs, 1:1 with `nvrtc.h`: version, supported
+  architectures, create/destroy program, compile, PTX, CUBIN and the program log.
+  `NVRTC_DECLARATIONS` is its koffi table and `checkNvrtc(result, api)` its single status
+  check (throws `NvrtcError` with the code unchanged).
+- `nvrtcCompileProgram` is the only `async` declaration: `bindNvrtc` calls it through koffi's
+  async call, so the compile runs on a libuv worker thread and the method returns a
+  `Promise<nvrtcResult>`. NVRTC needs no CUDA context, so no context juggling is needed
+  ([ADR 0009](../../docs/adr/0009-cuda-completion-via-host-callbacks.md), "Compile").
+- `src/nvrtc/nvrtc.native.ts` (`loadNvrtc`) is the only code that loads `libnvrtc`, found
+  through the pathfinder. It is excluded from the PR coverage gate (WBS 10.15).
+
+### Architecture selection
+
+`selectCompileTarget(capability, supportedArchs)` is pure. Architectures use the
+`nvrtcGetSupportedArchs` encoding, `major * 10 + minor`.
+
+| Case                                                         | Result                                                                                                 |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| The device's `sm_XX` is supported                            | CUBIN, `-arch=sm_XX`; `cuModuleLoadData` does no JIT                                                   |
+| Not supported, but an older architecture is                  | PTX for the newest supported one at or below the device, `-arch=compute_YY`, `needsOffThreadJit: true` |
+| Every supported architecture is newer (or the list is empty) | `CompileError` naming `sm_XX` and listing what NVRTC supports                                          |
+
+PTX for `compute_YY` runs only on devices of capability YY or newer, so the fallback picks
+the newest architecture **at or below** the device's, not the newest overall.
+`NvrtcCompiler.compile` with `offThreadJit: false` turns the PTX case into a `CompileError`
+naming the device's architecture, before creating a program: under ADR 0009 option A there
+is no thread on which to run the JIT, so a GPU newer than the installed NVRTC needs a
+newer NVRTC.
+
+### Error mapping
+
+| Failure                                                    | Error                                                                                                                                                                        |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nvrtcCompileProgram` returns anything but `NVRTC_SUCCESS` | core `CompileError`: `log` = the program log, `code` = the unchanged `nvrtcResult`, `api` = `nvrtcCompileProgram`, `cause` = the `NvrtcError`; the message ends with the log |
+| The log can't be read after a failed compile               | the same `CompileError` with `log: ''`; the message names the log-read failure                                                                                               |
+| Any other NVRTC call fails                                 | `NvrtcError` from `checkNvrtc`                                                                                                                                               |
+| No usable architecture, or PTX without an off-thread JIT   | `CompileError` naming the architecture (no native code)                                                                                                                      |
+| `options` contain `-arch` / `--gpu-architecture`           | `RangeError`: the target comes from the capability                                                                                                                           |
+| `nvrtcDestroyProgram` fails                                | `process.emitWarning` with the `NvrtcError`; the program leaks rather than hiding the result or the original error                                                           |
+
+Every NVRTC failure of the compile becomes `CompileError`, not only
+`NVRTC_ERROR_COMPILATION`, because the user-facing operation is "compile" and the backend
+contract says compile errors carry the compiler log; the native code stays in `code` and
+in the `NvrtcError` cause. The program is destroyed on every path once created.
+
+Tests: the declaration table matches the interface (`test/fake-nvrtc.ts`, the no-GPU fake
+used for fault injection), koffi parses every signature, the async binding wraps koffi's
+callback, table and property tests cover `selectCompileTarget`, and every error path above
+is fault-injected. Not yet verified on an NVIDIA host (WBS 3.3): a real compile and log,
+options reaching NVRTC, koffi marshalling `const char **`, the event loop staying responsive
+during a long compile, and concurrent compiles on the libuv pool.
