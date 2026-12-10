@@ -1,5 +1,5 @@
 {
-  # Built by `pnpm build:native` (scripts/build-native.mjs), macOS only. The file sits in
+  # Built by `pnpm build:native` (scripts/build-native.js), macOS only. The file sits in
   # native/ rather than the package root so package managers never run node-gyp
   # implicitly at install time on Linux or Windows.
   "targets": [

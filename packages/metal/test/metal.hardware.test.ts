@@ -2,11 +2,11 @@ import { createRequire } from 'node:module';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { CompileError, Program } from '@cuda-typescript/core';
 
-import { MetalBackend } from '../src/index.js';
+import { type MetalNative, MetalBackend, NATIVE_ERROR_CODES } from '../src/index.js';
 import { loadMetalNative } from '../src/native/metal.native.js';
 import { MAX_COMMAND_BUFFERS_IN_FLIGHT } from '../src/runtime/metal-runtime.js';
 import { VECTOR_ADD } from './support/setup.js';
@@ -37,6 +37,10 @@ describe.runIf(availability.available)(`Metal on real hardware${skipReason}`, ()
     if (device === undefined) throw new Error('unreachable: gated on availability');
     return device;
   };
+
+  afterAll(() => {
+    device?.dispose();
+  });
 
   it(
     'allocates, writes, reads back and frees a buffer',
@@ -156,6 +160,187 @@ describe.runIf(availability.available)(`Metal on real hardware${skipReason}`, ()
     },
     TIMEOUT_MS,
   );
+});
+
+// WBS 10.5a follow-up: the addon's own error paths, on the real addon. Each call must
+// throw an addon-shaped error (`api`, `code`), never crash, and create nothing.
+describe.runIf(availability.available)(`Metal addon error paths${skipReason}`, () => {
+  let native: MetalNative;
+  let deviceHandle = 0;
+  let queue = 0;
+  let pipeline = 0;
+  let buffer = 0;
+  let liveBefore = 0;
+
+  beforeAll(async () => {
+    native = loadMetalNative();
+    deviceHandle = native.openDevice(0);
+    queue = native.newCommandQueue(deviceHandle, 4);
+    buffer = native.newBuffer(deviceHandle, 16);
+    ({ handle: pipeline } = await native.compilePipeline(
+      deviceHandle,
+      'kernel void noop(device uint* x [[buffer(0)]]) {}',
+      'noop',
+    ));
+    liveBefore = native.liveHandleCount();
+  }, TIMEOUT_MS);
+
+  afterAll(() => {
+    for (const handle of [pipeline, buffer, queue, deviceHandle]) native.release(handle);
+  });
+
+  /** Runs `call`, expects an addon error with `fields`, and no handle created or lost. */
+  const expectNativeError = (call: () => unknown, fields: Record<string, unknown>): void => {
+    let thrown: unknown;
+    try {
+      call();
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    expect(thrown).toMatchObject(fields);
+    expect(native.liveHandleCount()).toBe(liveBefore);
+  };
+
+  const dispatch = (
+    args: readonly (number | Uint8Array)[],
+    block: readonly [number, number, number] = [1, 1, 1],
+  ) => {
+    native.dispatch(queue, pipeline, args, [1, 1, 1], block, 0, 1);
+  };
+
+  it('rejects a handle of the wrong kind', () => {
+    expectNativeError(() => native.deviceName(buffer), {
+      api: 'MTLDevice.name',
+      code: NATIVE_ERROR_CODES.invalidHandle,
+    });
+    expectNativeError(
+      () => {
+        native.bufferWrite(deviceHandle, 0, new Uint8Array(4));
+      },
+      {
+        code: NATIVE_ERROR_CODES.invalidHandle,
+      },
+    );
+    expectNativeError(() => native.newBuffer(queue, 4), {
+      api: 'newBufferWithLength:options:',
+      code: NATIVE_ERROR_CODES.invalidHandle,
+    });
+    expectNativeError(
+      () => {
+        dispatch([deviceHandle]);
+      },
+      {
+        code: NATIVE_ERROR_CODES.invalidHandle,
+      },
+    );
+  });
+
+  it('rejects releasing an unknown handle, or a non-handle', () => {
+    expectNativeError(
+      () => {
+        native.release(0x7fff_ffff);
+      },
+      {
+        api: 'release',
+        code: NATIVE_ERROR_CODES.invalidHandle,
+      },
+    );
+    expectNativeError(
+      () => {
+        native.release(0);
+      },
+      {
+        api: 'release',
+        code: NATIVE_ERROR_CODES.invalidArgument,
+      },
+    );
+  });
+
+  it('rejects a copy outside the buffer', () => {
+    expectNativeError(
+      () => {
+        native.bufferWrite(buffer, 8, new Uint8Array(16));
+      },
+      {
+        api: 'MTLBuffer.contents (write)',
+        code: NATIVE_ERROR_CODES.outOfRange,
+      },
+    );
+    expectNativeError(
+      () => {
+        native.bufferRead(buffer, 17, new Uint8Array(0));
+      },
+      {
+        api: 'MTLBuffer.contents (read)',
+        code: NATIVE_ERROR_CODES.outOfRange,
+      },
+    );
+  });
+
+  it('rejects more than 31 kernel arguments', () => {
+    const args = Array.from({ length: 32 }, () => new Uint8Array(4));
+    expectNativeError(
+      () => {
+        dispatch(args);
+      },
+      {
+        api: 'dispatchThreadgroups:threadsPerThreadgroup:',
+        code: NATIVE_ERROR_CODES.outOfRange,
+        message: expect.stringContaining('more than 31') as string,
+      },
+    );
+  });
+
+  it('rejects inline bytes over 4 KiB, or empty', () => {
+    for (const length of [4097, 0]) {
+      expectNativeError(
+        () => {
+          dispatch([new Uint8Array(length)]);
+        },
+        {
+          code: NATIVE_ERROR_CODES.outOfRange,
+          message: expect.stringContaining('1 to 4096 bytes') as string,
+        },
+      );
+    }
+  });
+
+  it('rejects buffer-handle arguments that are not integer handles', () => {
+    for (const handle of [buffer + 0.5, -1, 0, 2 ** 32, Number.NaN]) {
+      expectNativeError(
+        () => {
+          dispatch([handle]);
+        },
+        {
+          code: NATIVE_ERROR_CODES.invalidArgument,
+          message: expect.stringContaining('must be a buffer handle') as string,
+        },
+      );
+    }
+  });
+
+  it('checks each block dimension before multiplying them', () => {
+    // 2^22 cubed is 2^66, which wraps a 64-bit product to 0 and passed the old check.
+    expectNativeError(
+      () => {
+        dispatch([buffer], [2 ** 22, 2 ** 22, 2 ** 22]);
+      },
+      {
+        code: NATIVE_ERROR_CODES.outOfRange,
+        message: expect.stringContaining('block[0] exceeds') as string,
+      },
+    );
+    expectNativeError(
+      () => {
+        dispatch([buffer], [1, 1, 2 ** 31]);
+      },
+      {
+        code: NATIVE_ERROR_CODES.outOfRange,
+        message: expect.stringContaining('block[2] exceeds') as string,
+      },
+    );
+  });
 });
 
 /** Worker body (CommonJS, `eval`): commits 16 slow command buffers, then reports. */
