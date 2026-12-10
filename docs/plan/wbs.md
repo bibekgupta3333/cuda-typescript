@@ -38,7 +38,7 @@ Every task, except the two kinds listed after this list:
 4. **Hardware tasks are verified on hardware.** Tasks marked `mac`/`nv` pass their
    hardware-gated tests on a real GPU; the PR records GPU, OS, driver and Node.
    A skipped test does not count as passing.
-5. `pnpm check` is green (format, lint, build, tests with coverage).
+5. `pnpm check` is green (format, link check, lint, build, tests with coverage).
 6. Docs, this WBS row, `MEMORY.md` (gotchas) and a changeset are updated
    ([documentation rules](../README.md#maintenance-rules)).
 7. The `reviewer` role found no blockers, including the test-quality checks.
@@ -85,7 +85,7 @@ Enforced by `vitest.config.ts` thresholds (10.1, 10.15).
 | Scope                                                            | Lines | Branches | Functions | Statements |
 | ---------------------------------------------------------------- | ----- | -------- | --------- | ---------- |
 | `packages/core`                                                  | 95%   | 90%      | 95%       | 95%        |
-| All other packages (PR gate)                                     | 90%   | 85%      | 90%       | 90%        |
+| All other packages and `scripts/*` (PR gate)                     | 90%   | 85%      | 90%       | 90%        |
 | Hardware run: the active backend's packages, incl. `*.native.ts` | 90%   | 85%      | 90%       | 90%        |
 | Mutation score, `packages/core` (1.0)                            | 80%   | -        | -         | -          |
 
@@ -139,7 +139,7 @@ and the fakes are built on top of it.
 | 1.8  | Agent framework: `AGENTS.md`, `agents/roles`, `agents/workflows`, `.claude/agents` link | `AGENTS.md`, `agents/`                            | Claude Code lists the project subagents                                                  | S    | -   | maint | done        |
 | 1.9  | Hardware-gated test helpers                                                             | -                                                 | Needs backend `isAvailable()`                                                            | S    | -   | core  | moved → 2.8 |
 | 1.10 | Resolve open questions Q2 to Q4 (license, npm scope, name)                              | ADRs                                              | One ADR per decision, linked from the ADR index                                          | S    | -   | maint | todo        |
-| 1.11 | Docs link check in CI (relative links resolve)                                          | `scripts/check-links`                             | Broken link fails `pnpm check`; the script has a unit test                               | S    | -   | maint | todo        |
+| 1.11 | Docs link check in CI (relative links resolve)                                          | `scripts/check-links`                             | Broken link fails `pnpm check`; the script has a unit test                               | S    | -   | maint | done        |
 | 1.12 | `packages/test-kit` scaffold (private): package, tsconfig, Vitest project, README       | `packages/test-kit`                               | `pnpm check` green with it included; listed in `AGENTS.md` and the architecture overview | S    | -   | core  | done        |
 
 ## M0.5 De-risking spikes

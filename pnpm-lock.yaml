@@ -73,11 +73,7 @@ importers:
         specifier: workspace:*
         version: link:../core
 
-  packages/test-kit:
-    dependencies:
-      '@cuda-typescript/core':
-        specifier: workspace:*
-        version: link:../core
+  scripts/check-links: {}
 
 packages:
 

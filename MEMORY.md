@@ -29,3 +29,4 @@ Lasting project knowledge: decisions, constraints, and gotchas that aren't obvio
 - Metal: `makeCommandBuffer` blocks the calling thread when the queue's command buffers (default 64) are all in flight; apply back-pressure on the JS side.
 - Coverage: `*.native.ts` adapters are excluded from the PR gate; `pnpm test:hw:metal|cuda` (Vitest `--mode hw-<backend>`) covers only that backend's adapters.
 - ESLint's typed linting only sees files in a tsconfig: test folders need their own `tsconfig.json` extending `tsconfig.test.json`.
+- 2026-12-09: Node's type stripping (how `scripts/` run, no build) does not map `./x.js` to `./x.ts`: script imports must name the `.ts` file, which needs `allowImportingTsExtensions` (only allowed with `noEmit`). A `noEmit` project still type-checks under the root `tsc -b` references.
