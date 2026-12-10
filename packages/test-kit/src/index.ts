@@ -18,5 +18,7 @@ export {
   type FloatDType,
   type FloatDTypeInfo,
 } from './numeric/float-dtype.js';
+export { vectorAdd } from './reference/vector-add.js';
+export { matmul, type MatmulShape } from './reference/matmul.js';
 export { SeededRandom } from './data/seeded-random.js';
 export { randomFloats, type RandomFloatsOptions, specialFloats } from './data/generators.js';
