@@ -5,5 +5,6 @@
  */
 export const PACKAGE_NAME = '@cuda-typescript/cuda-bindings';
 
+export * from './driver/index.js';
 export * from './errors/index.js';
 export * from './pathfinder/index.js';
