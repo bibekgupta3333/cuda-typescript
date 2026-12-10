@@ -1,0 +1,19 @@
+{
+  "name": "@cuda-typescript/test-packaging",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Repository script: packs every published package, lints the tarballs, installs them in a clean project and imports them.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.5",
+    "publint": "0.3.25"
+  }
+}

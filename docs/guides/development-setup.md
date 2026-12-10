@@ -38,6 +38,7 @@ To switch Node automatically when you `cd` in, add `eval "$(fnm env --use-on-cd)
 | `pnpm test:hw:metal`                              | Builds the addon, then a hardware run with coverage        |
 | `pnpm test`                                       | All Vitest projects                                        |
 | `pnpm test:coverage`                              | Tests with coverage gates                                  |
+| `pnpm test:packaging`                             | Pack, lint, clean-install and import every package         |
 | `pnpm vitest run --project @cuda-typescript/core` | Tests for one package                                      |
 | `pnpm vitest run packages/core/test/foo.test.ts`  | One test file                                              |
 | `pnpm vitest run -t "vectorAdd"`                  | Tests whose name matches                                   |
@@ -63,6 +64,6 @@ packages/     publishable packages (see docs/architecture/overview.md)
 examples/     runnable examples (workspace packages, private)
 docs/         all project documentation (index: docs/README.md)
 agents/       agent roles and workflows (see AGENTS.md)
-scripts/      repository scripts, each a private workspace package run by Node directly (check-links)
+scripts/      repository scripts, each a private workspace package run by Node directly (check-links, test-packaging)
 .changeset/   pending release notes
 ```

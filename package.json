@@ -21,6 +21,7 @@
     "test:coverage": "vitest run --coverage",
     "test:hw:metal": "pnpm build:native && vitest run --coverage --mode hw-metal",
     "test:hw:cuda": "vitest run --coverage --mode hw-cuda",
+    "test:packaging": "pnpm build && node scripts/test-packaging/src/main.ts",
     "check": "pnpm format:check && pnpm check:links && pnpm lint && pnpm build && pnpm test:coverage",
     "changeset": "changeset",
     "version-packages": "changeset version"

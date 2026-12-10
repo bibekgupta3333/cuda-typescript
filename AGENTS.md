@@ -31,6 +31,7 @@ pnpm build:native                               # Metal addon (macOS only; insta
 pnpm test                                       # all Vitest projects
 pnpm test:coverage                              # with coverage gates (part of pnpm check)
 pnpm test:hw:metal                              # builds the addon, hardware run on Apple Silicon (also test:hw:cuda)
+pnpm test:packaging                             # build, pack, publint + attw, npm-install and import each tarball
 pnpm vitest run --project @cuda-typescript/core # one package
 pnpm vitest run path/to/file.test.ts -t "name"  # one file / one test
 pnpm lint:fix && pnpm format
@@ -48,6 +49,7 @@ pnpm changeset                                  # record a package change
 | `packages/cuda-typescript` | Umbrella: re-exports core, registers available backends                                           |
 | `packages/test-kit`        | Private, test-only: shared backend suite, fakes for fault injection, hardware gating (scaffold)   |
 | `scripts/check-links`      | Private repo script (`pnpm check:links`): checks relative Markdown links and anchors              |
+| `scripts/test-packaging`   | Private repo script (`pnpm test:packaging`): packs, lints, installs and imports each package      |
 
 Workspace packages resolve each other from `src/` through the
 `@cuda-typescript/source` export condition (tests need no build).
