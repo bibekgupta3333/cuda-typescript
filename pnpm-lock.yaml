@@ -8,9 +8,6 @@ importers:
 
   .:
     devDependencies:
-      '@arethetypeswrong/cli':
-        specifier: 0.18.5
-        version: 0.18.5
       '@changesets/cli':
         specifier: 3.1.0
         version: 3.1.0
@@ -29,12 +26,12 @@ importers:
       eslint-config-prettier:
         specifier: 10.2.0
         version: 10.2.0(eslint@10.16.0)
+      fast-check:
+        specifier: 4.11.0
+        version: 4.11.0
       prettier:
         specifier: 3.10.2
         version: 3.10.2
-      publint:
-        specifier: 0.3.25
-        version: 0.3.25
       typescript:
         specifier: 6.0.3
         version: 6.0.3
@@ -45,7 +42,11 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.1))
 
-  packages/core: {}
+  packages/core:
+    devDependencies:
+      '@cuda-typescript/test-kit':
+        specifier: workspace:*
+        version: link:../test-kit
 
   packages/cuda:
     dependencies:
@@ -78,6 +79,26 @@ importers:
       '@cuda-typescript/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/test-kit:
+    dependencies:
+      '@cuda-typescript/core':
+        specifier: workspace:*
+        version: link:../core
+      fast-check:
+        specifier: 4.11.0
+        version: 4.11.0
+
+  scripts/check-links: {}
+
+  scripts/test-packaging:
+    devDependencies:
+      '@arethetypeswrong/cli':
+        specifier: 0.18.5
+        version: 0.18.5
+      publint:
+        specifier: 0.3.25
+        version: 0.3.25
 
 packages:
 
@@ -715,6 +736,10 @@ packages:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
     engines: {node: '>=12.0.0'}
 
+  fast-check@4.11.0:
+    resolution: {integrity: sha512-V4Uc238rhQOdQlc+Gz7JG6SGBtrWnWL8d/6RyiBeCMcNKMhF6DZ0KkAVHJSyNV5r4lA0PmIpZ6iRpTVoz4qjoA==}
+    engines: {node: '>=12.17.0'}
+
   fast-deep-equal@3.1.3:
     resolution: {integrity: sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q==}
 
@@ -1046,6 +1071,9 @@ packages:
   punycode@2.3.1:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
     engines: {node: '>=6'}
+
+  pure-rand@8.4.2:
+    resolution: {integrity: sha512-vvuOGgcuPJAirlHvuQw1TrOiw7ptaIXXmIbNuiNOY6lNGJJH49PQ1Kj4nd783nPdQhQdicgOjVI2yI/9BD6/Ng==}
 
   qified@0.10.1:
     resolution: {integrity: sha512-+Owyggi9IxT1ePKGafcI87ubSmxol6smwJ+RAHDQlx9+9cPwFWDiKFFCPuWhr9ignlGpZ9vDQLw67N4dcTVFEA==}
@@ -1958,6 +1986,10 @@ snapshots:
 
   expect-type@1.4.0: {}
 
+  fast-check@4.11.0:
+    dependencies:
+      pure-rand: 8.4.2
+
   fast-deep-equal@3.1.3: {}
 
   fast-json-stable-stringify@2.1.0: {}
@@ -2226,6 +2258,8 @@ snapshots:
       sade: 1.8.1
 
   punycode@2.3.1: {}
+
+  pure-rand@8.4.2: {}
 
   qified@0.10.1:
     dependencies:

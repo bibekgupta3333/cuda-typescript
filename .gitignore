@@ -8,3 +8,6 @@ prebuilds/
 .DS_Store
 .env
 .env.*
+
+# Agent worktrees (Claude Code)
+.claude/worktrees/

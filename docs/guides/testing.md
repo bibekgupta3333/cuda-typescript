@@ -69,6 +69,74 @@ Keep logic out of `*.native.ts`. Everything else talks to the adapters through a
 injected interface, so fakes can test it in every PR. See the
 [WBS hardware adapter convention](../plan/wbs.md#coverage-targets).
 
+## Type-level tests
+
+Files named `*.test-d.ts` (WBS 10.2) are type-checked by Vitest, never run. They
+use `expectTypeOf` for valid usage and `// @ts-expect-error` for invalid usage;
+an unused `@ts-expect-error` fails the test, so a type that becomes too loose is
+caught. `pnpm test` runs them with the rest. Vitest type-checks them with each
+package's `test/tsconfig.json` (set in the root `vitest.config.ts`), so a package
+that adds type tests needs that file, which typed linting needs anyway.
+
+## Property-based tests
+
+Pure helpers (launch config, kernel-argument packing, path candidates) are
+tested with [fast-check](https://fast-check.dev/) properties next to example
+tests: the properties check invariants and bounds over generated inputs, and the
+example tests pin each rejected input and its message. Property files are named
+`*.property.test.ts`.
+
+Shared arbitraries live in `@cuda-typescript/test-kit` (WBS 10.3), so every
+package generates the same domain values:
+
+| Arbitrary                                            | Generates                                                           |
+| ---------------------------------------------------- | ------------------------------------------------------------------- |
+| `arbSafeInteger(min, max)`                           | Safe integers in a range, beyond `fc.integer`'s 32-bit limit        |
+| `arbByteSize({ min, max })`                          | Sizes in bytes (default 0 to 1 GiB)                                 |
+| `arbDimension(max)`, `arbDim3(max)`                  | Valid launch dimensions; `Dim3` in every accepted form              |
+| `arbNormalizedDim3(max)`                             | Three-axis extents within per-axis bounds                           |
+| `arbLaunchLimits()`, `arbLaunchConfigWithin(limits)` | Device and kernel limits, and launch configs that fit them          |
+| `arbScalarType()`, `arbScalarArg(type?)`             | Scalar dtypes, and valid scalar kernel arguments of one or any type |
+
+Run properties with `assertProperty` from the test-kit instead of `fc.assert`,
+so that every property can be replayed from the environment:
+
+```ts
+import { arbDim3, assertProperty } from '@cuda-typescript/test-kit';
+import fc from 'fast-check';
+
+assertProperty(fc.property(arbDim3(), (dim) => normalizeDim3(dim).length === 3));
+```
+
+### Reproducing a failure
+
+A failing property throws, and Vitest prints fast-check's report with the seed,
+the replay path and the shrunk counterexample:
+
+```text
+Property failed after 2 tests
+{ seed: -538203562, path: "1:1:0", endOnFailure: true }
+Counterexample: [1000]
+```
+
+Replay exactly that case by passing the seed and path back, and run only that
+test with `-t` (a path belongs to one property; other properties given the same
+path may fail with a bad path):
+
+```sh
+FC_SEED=-538203562 FC_PATH="1:1:0" pnpm vitest run packages/core/test/launch.property.test.ts -t "is idempotent"
+```
+
+| Variable      | Effect                                                             |
+| ------------- | ------------------------------------------------------------------ |
+| `FC_SEED`     | Seed of the random generator (a 32-bit integer)                    |
+| `FC_PATH`     | Replay path to the failing case; needs `FC_SEED`                   |
+| `FC_NUM_RUNS` | Number of generated cases, for example `10000` for a longer search |
+
+The environment wins over parameters given in code. A malformed variable fails
+the test instead of silently running with a random seed. Turn every failure you
+fix into an example test, so it is checked on every run regardless of the seed.
+
 ## Fault injection
 
 Backends receive their native layer (CUDA bindings, Metal addon) through an
@@ -98,12 +166,67 @@ the same discovery code users run.
 
 To force a backend locally, set `CUDA_TS_BACKEND=cuda|metal`.
 
+## Numerical correctness
+
+GPU results are compared with CPU references from `@cuda-typescript/test-kit`
+(WBS 10.4), never with hand-typed literals:
+
+```ts
+import {
+  assertClose,
+  DEFAULT_TOLERANCES,
+  randomFloats,
+  vectorAdd,
+} from '@cuda-typescript/test-kit';
+
+const a = randomFloats({ dtype: 'f32', length: 1024, seed: 1 });
+const b = randomFloats({ dtype: 'f32', length: 1024, seed: 2 });
+const actual = await runVectorAddOnGpu(a, b); // Float32Array read back from the device
+assertClose(actual, vectorAdd(a, b), DEFAULT_TOLERANCES.vectorAdd.f32);
+```
+
+| Utility                                      | What it does                                                                                                                                                |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vectorAdd(a, b)`                            | Element-wise sum, correctly rounded to the element dtype                                                                                                    |
+| `matmul(a, b, { m, n, k })`                  | Naive row-major `C = A × B`; each dot product accumulated in f64 in order and rounded once                                                                  |
+| `randomFloats({ dtype, length, seed, ... })` | Deterministic uniform values in `[min, max]` (default `[-1, 1]`) from `SeededRandom` (xoshiro128\*\*); the same seed gives the same array on every platform |
+| `specialFloats(dtype)`                       | NaN, ±0, ±Infinity, subnormals, the smallest normal, 1 + epsilon and the largest finite value                                                               |
+| `UlpTolerance(maxUlps)`                      | Accepts values at most `maxUlps` representable values apart (`ulpDistance`)                                                                                 |
+| `RelAbsTolerance({ rtol, atol })`            | Accepts `\|actual - expected\| <= atol + rtol * \|expected\|` (NumPy `isclose`; `expected` is the reference)                                                |
+| `assertClose(actual, expected, tolerance)`   | Throws `ToleranceError` naming the mismatch count and the first mismatching index with both values and their ulp, absolute and relative errors              |
+| `compareClose(...)`                          | The same comparison, returned as a report instead of thrown                                                                                                 |
+
+Rules every tolerance applies before its own bound:
+
+- NaN matches only NaN, so NaNs must appear at the same indices.
+- `+0` matches `-0`.
+- An infinity matches only the same infinity, never the largest finite value.
+- Ulp distance counts representable values on both sides of zero: the smallest
+  positive and smallest negative subnormal are 2 ulps apart.
+
+### Default tolerances
+
+`DEFAULT_TOLERANCES` holds the starting points below. WBS 10.9 tunes them
+against both backends and records the final values here; change this table and
+`packages/test-kit/src/numeric/default-tolerances.ts` together.
+
+| Operation   | f32                      | f64 (CUDA only; Metal has no f64) | Why                                                                                                                                                                                                                   |
+| ----------- | ------------------------ | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vectorAdd` | 0 ulps                   | 0 ulps                            | IEEE 754 addition is correctly rounded on both GPUs and in the reference                                                                                                                                              |
+| `matmul`    | `rtol 1e-4`, `atol 1e-4` | `rtol 1e-12`, `atol 1e-12`        | The GPU accumulates in the element dtype in its own order; the reference accumulates in f64. Stated for inputs in `[-1, 1]` and `k <= 1024` (a unit test checks f32 accumulation in both orders passes at `k = 1024`) |
+
+Keep inputs free of subnormals unless the test is about them: Metal may flush
+subnormals to zero, which is millions of ulps from the reference. The default
+`randomFloats` range produces none in practice. Use fixed seeds so a failure
+reproduces; if a test derives seeds at run time, put the seed in the assertion
+message.
+
 ## Hardware matrix
 
-| Backend | Verified on                                                 | CI                                                                                                  |
-| ------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Metal   | Apple M4 Pro, macOS, Node 26 (feasibility probe 2026-12-09) | GitHub macOS runners are VMs with limited Metal support; verify, or use a self-hosted Mac (WBS 9.3) |
-| CUDA    | not yet (open question Q1)                                  | needs a self-hosted NVIDIA runner (WBS 9.3)                                                         |
+| Backend | Verified on                                                 | CI                                                                                                                                                                                                                                                                                                                     |
+| ------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Metal   | Apple M4 Pro, macOS, Node 26 (feasibility probe 2026-12-09) | Every GitHub-hosted macOS runner (arm64 and Intel) exposes an `Apple Paravirtual device` that compiles MSL at runtime and runs compute correctly, but lacks `apple6`+/`metal3` and is not real hardware ([probe, 2026-12-09](../research/github-macos-metal.md)). Hardware sign-off needs a self-hosted Mac (WBS 9.3a) |
+| CUDA    | not yet (open question Q1)                                  | needs a self-hosted NVIDIA runner (WBS 9.3)                                                                                                                                                                                                                                                                            |
 
 Before marking a hardware task `done` in the WBS, record the GPU, OS, driver
 and Node version in the PR description.
@@ -113,7 +236,7 @@ and Node version in the PR description.
 - Write the test before or with the fix; reproduce bugs in a test first.
 - No sleeps in tests; wait on events or promises.
 - Compare floating-point results within an explicit tolerance against a CPU reference
-  (tolerances per dtype/operation are documented here once WBS 10.9 lands).
+  (see [default tolerances](#default-tolerances); WBS 10.9 finalizes them).
 - A skipped hardware test is not a pass. Hardware tasks need a recorded hardware run.
 - Test behavior through public APIs; don't assert on private fields.
 - Every error path the code handles has a test, not only the happy path.

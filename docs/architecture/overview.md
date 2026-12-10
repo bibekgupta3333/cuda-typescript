@@ -20,14 +20,14 @@ dependency changes.
  libnvrtc, libnvJitLink
 ```
 
-| Package                                        | Layer    | Native code                            | Runs on                                                  |
-| ---------------------------------------------- | -------- | -------------------------------------- | -------------------------------------------------------- |
-| `@cuda-typescript/core`                        | API      | none                                   | everywhere                                               |
-| `@cuda-typescript/cuda-bindings`               | bindings | none at install; koffi FFI at run time | Linux x64/arm64, Windows x64 (NVIDIA driver)             |
-| `@cuda-typescript/cuda`                        | backend  | via cuda-bindings                      | same as above                                            |
-| `@cuda-typescript/metal`                       | backend  | prebuilt `.node` addon                 | macOS arm64 (Apple Silicon)                              |
-| `cuda-typescript`                              | umbrella | none                                   | everywhere (backends report availability)                |
-| `@cuda-typescript/test-kit` (private, planned) | test     | none                                   | everywhere: shared backend suite, fakes, hardware gating |
+| Package                               | Layer    | Native code                            | Runs on                                                  |
+| ------------------------------------- | -------- | -------------------------------------- | -------------------------------------------------------- |
+| `@cuda-typescript/core`               | API      | none                                   | everywhere                                               |
+| `@cuda-typescript/cuda-bindings`      | bindings | none at install; koffi FFI at run time | Linux x64/arm64, Windows x64 (NVIDIA driver)             |
+| `@cuda-typescript/cuda`               | backend  | via cuda-bindings                      | same as above                                            |
+| `@cuda-typescript/metal`              | backend  | prebuilt `.node` addon                 | macOS arm64 (Apple Silicon)                              |
+| `cuda-typescript`                     | umbrella | none                                   | everywhere (backends report availability)                |
+| `@cuda-typescript/test-kit` (private) | test     | none                                   | everywhere: shared backend suite, fakes, hardware gating |
 
 **Rule:** the core package never imports a backend. Backends import core.
 User code imports `cuda-typescript`, or core plus one backend for a smaller
@@ -58,7 +58,7 @@ stream.launch(kernel, config, ...args)  ->  await stream.synchronize()
 
 | Concern            | Rule                                                                                                                                                                                                                                                                                                                                                             | ADR / doc                                            |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Resource lifecycle | Every native handle is owned by a `NativeResource` subclass: `dispose()` / `[Symbol.dispose]`, so `using` works; a `FinalizationRegistry` safety net warns about leaks. A leak is preferred to a use-after-free.                                                                                                                                                 | [backend contract](backend-contract.md)              |
+| Resource lifecycle | Every native handle is owned by a `NativeResource` subclass: `dispose()` / `[Symbol.dispose]`, so `using` works; a `FinalizationRegistry` safety net warns about leaks (`GpuResourceWarning`) and never frees. A leak is preferred to a use-after-free.                                                                                                          | [backend contract](backend-contract.md)              |
 | Errors             | `GpuError` hierarchy carries the backend's real code (`CUresult` name, `NSError` domain/code). Never swallowed. `dispose` never throws.                                                                                                                                                                                                                          | [backend contract](backend-contract.md)              |
 | Async              | Anything that waits on the GPU returns a `Promise` and never blocks the event loop (CUDA: pinned staging + event-based completion, mechanism decided by spike S1, [ADR 0009](../adr/0009-cuda-completion-via-host-callbacks.md), proposed; Metal: completion handlers). Waits take `AbortSignal`/timeout; a failed device rejects all waits (`DeviceLostError`). | [ADR 0008](../adr/0008-async-gpu-synchronization.md) |
 | Kernels            | One source per backend dialect in the MVP; a portable kernel language is a later research item.                                                                                                                                                                                                                                                                  | [ADR 0006](../adr/0006-kernel-source-per-backend.md) |

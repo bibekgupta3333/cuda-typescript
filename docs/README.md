@@ -17,6 +17,8 @@ Every document in the project is listed here. If you add a document, link it her
 - [Landscape](research/landscape.md): existing GPU-from-JS projects and the gap
 - [NVIDIA cuda-python analysis](research/cuda-python.md): the reference design
 - [Apple Metal and MPS](research/apple-metal-mps.md): concept mapping and feasibility probes
+- [Metal on GitHub-hosted macOS runners](research/github-macos-metal.md): paravirtual device, compute works, capability gaps (WBS 10.16)
+- [Spike S2: Metal completion to Promise](research/spike-metal-completion.md): completion latency, back-pressure, errors, lifetimes, exit and teardown (2026-12-10)
 - [Reference repositories](research/reference-repos.md): patterns borrowed from industry monorepos
 
 ## Guides
@@ -33,7 +35,7 @@ Every document in the project is listed here. If you add a document, link it her
 - [`AGENTS.md`](../AGENTS.md): entry point for coding agents; [`agents/`](../agents/README.md) holds roles and workflows
 - [`MEMORY.md`](../MEMORY.md): lasting decisions, constraints and gotchas
 - [`CHANGELOG.md`](../CHANGELOG.md): repository-level changes (package changelogs come from changesets)
-- Package READMEs: `packages/*/README.md`
+- Package READMEs: `packages/*/README.md`; repository scripts: [`scripts/check-links`](../scripts/check-links/README.md)
 
 ## Maintenance rules
 
@@ -49,4 +51,6 @@ Every document in the project is listed here. If you add a document, link it her
 5. **Gotchas go in `MEMORY.md`**, with a date and the reason.
 6. **One topic, one place.** Link to it instead of copying text (DRY applies
    to docs too).
-7. Use relative links so docs work on GitHub and locally.
+7. Use relative links so docs work on GitHub and locally. `pnpm check:links`
+   (part of `pnpm check`) fails on a relative link or `#anchor` that does not
+   resolve; anchors follow GitHub's heading slugs.
