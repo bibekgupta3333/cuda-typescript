@@ -29,6 +29,7 @@ pnpm build                                      # tsc -b, dependency order
 pnpm test                                       # all Vitest projects
 pnpm test:coverage                              # with coverage gates (part of pnpm check)
 pnpm test:hw:metal                              # hardware run on Apple Silicon (also test:hw:cuda)
+pnpm test:packaging                             # build, pack, publint + attw, npm-install and import each tarball
 pnpm vitest run --project @cuda-typescript/core # one package
 pnpm vitest run path/to/file.test.ts -t "name"  # one file / one test
 pnpm lint:fix && pnpm format

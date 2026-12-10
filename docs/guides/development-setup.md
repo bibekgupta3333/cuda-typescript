@@ -28,6 +28,7 @@ To switch Node automatically when you `cd` in, add `eval "$(fnm env --use-on-cd)
 | `pnpm build`                                      | `tsc -b`: builds every package in dependency order      |
 | `pnpm test`                                       | All Vitest projects                                     |
 | `pnpm test:coverage`                              | Tests with coverage gates                               |
+| `pnpm test:packaging`                             | Pack, lint, clean-install and import every package      |
 | `pnpm vitest run --project @cuda-typescript/core` | Tests for one package                                   |
 | `pnpm vitest run packages/core/test/foo.test.ts`  | One test file                                           |
 | `pnpm vitest run -t "vectorAdd"`                  | Tests whose name matches                                |

@@ -28,3 +28,4 @@ Lasting project knowledge: decisions, constraints, and gotchas that aren't obvio
 - Metal: `makeCommandBuffer` blocks the calling thread when the queue's command buffers (default 64) are all in flight; apply back-pressure on the JS side.
 - Coverage: `*.native.ts` adapters are excluded from the PR gate; `pnpm test:hw:metal|cuda` (Vitest `--mode hw-<backend>`) covers only that backend's adapters.
 - ESLint's typed linting only sees files in a tsconfig: test folders need their own `tsconfig.json` extending `tsconfig.test.json`.
+- Packaging (WBS 10.11): `attw` exits 0 for a package with no types at all, so `scripts/test-packaging.ts` checks for that itself. On Windows, `pnpm`/`npm` are `.cmd` shims that only spawn with `shell: true`. Scripts in `scripts/` are `.ts` run directly by Node's type stripping (`erasableSyntaxOnly`).
