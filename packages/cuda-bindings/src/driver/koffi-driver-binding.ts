@@ -42,9 +42,11 @@ export const bindDriver = (library: KoffiLibrary): CudaDriverApi => {
     try {
       return [method, library.func(declaration.signature)] as const;
     } catch (cause) {
+      // `cause` is koffi's own error, unchanged.
+      const symbol = symbolOf(declaration);
       throw new BackendUnavailableError(
-        `The CUDA driver has no usable ${symbolOf(declaration)}; a driver for CUDA 12 or newer is required.`,
-        { api: symbolOf(declaration), cause },
+        `The CUDA driver has no usable ${symbol}; a driver for CUDA 12 or newer is required.`,
+        { api: symbol, cause },
       );
     }
   });
