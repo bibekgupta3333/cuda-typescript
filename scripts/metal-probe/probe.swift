@@ -12,6 +12,7 @@
 
 import Foundation
 import Metal
+import MetalPerformanceShaders
 
 let elementCount = 1 << 20
 let kernelSource = """
@@ -69,6 +70,7 @@ let maxTg = device.maxThreadsPerThreadgroup
 log("maxThreadsPerThreadgroup: \(maxTg.width)x\(maxTg.height)x\(maxTg.depth)")
 log("maxThreadgroupMemoryLength: \(device.maxThreadgroupMemoryLength)")
 log("supportsRaytracing: \(device.supportsRaytracing)")
+log("MPSSupportsMTLDevice: \(MPSSupportsMTLDevice(device))")
 
 var families: [(String, MTLGPUFamily)] = [
     ("apple1", .apple1), ("apple2", .apple2), ("apple3", .apple3), ("apple4", .apple4),
