@@ -247,13 +247,13 @@ including shared-suite cases behind its capability flag.
 
 ## 8.0 Generated CUDA bindings (M5)
 
-| ID  | Task                                                                                 | Acceptance criteria                                                                          | Size | HW  | Owner | Status |
-| --- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ---- | --- | ----- | ------ |
-| 8.1 | Header parser (libclang JSON AST or a tree-sitter C grammar) for `cuda.h`, `nvrtc.h` | Unit tests on header fixtures (structs, enums, function pointers, macros, versioned symbols) | L    | -   | cuda  | todo   |
-| 8.2 | Code generator emitting koffi declarations + TS types + enums + result-code tables   | Golden (snapshot) tests for generated output; generated code passes lint and typecheck       | L    | -   | cuda  | todo   |
-| 8.3 | Generated-file seal (content hash + "do not edit" header) and a CI check             | Test: a hand edit fails the check                                                            | S    | -   | cuda  | todo   |
-| 8.4 | Replace the hand-written subset; full Driver API + NVRTC coverage                    | Existing tests unchanged and green; signature smoke test for every generated function        | L    | nv  | cuda  | todo   |
-| 8.5 | Runtime API (`libcudart`) coverage, if users need it                                 | Same bar as 8.4                                                                              | L    | nv  | cuda  | todo   |
+| ID  | Task                                                                                 | Acceptance criteria                                                                                                                                                                                     | Size | HW  | Owner | Status |
+| --- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | --- | ----- | ------ |
+| 8.1 | Header parser (libclang JSON AST or a tree-sitter C grammar) for `cuda.h`, `nvrtc.h` | Unit tests on header fixtures (structs, enums, function pointers, macros, versioned symbols)                                                                                                            | L    | -   | cuda  | todo   |
+| 8.2 | Code generator emitting koffi declarations + TS types + enums + result-code tables   | Golden (snapshot) tests for generated output; generated code passes lint and typecheck; `CUresult`/`nvrtcResult` tables checked for completeness against `cuda.h`/`nvrtc.h` (replaces the 3.4 stand-in) | L    | -   | cuda  | todo   |
+| 8.3 | Generated-file seal (content hash + "do not edit" header) and a CI check             | Test: a hand edit fails the check                                                                                                                                                                       | S    | -   | cuda  | todo   |
+| 8.4 | Replace the hand-written subset; full Driver API + NVRTC coverage                    | Existing tests unchanged and green; signature smoke test for every generated function                                                                                                                   | L    | nv  | cuda  | todo   |
+| 8.5 | Runtime API (`libcudart`) coverage, if users need it                                 | Same bar as 8.4                                                                                                                                                                                         | L    | nv  | cuda  | todo   |
 
 ## 9.0 Hardening and 1.0 (M3 to M6)
 
