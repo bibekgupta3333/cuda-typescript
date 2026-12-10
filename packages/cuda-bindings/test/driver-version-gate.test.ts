@@ -210,7 +210,7 @@ describe('module images across CUDA 12.x and 13.x', () => {
     expect(minimumDriverForImage(nvrtc, kind)).toEqual(minimum);
   });
 
-  it.each([
+  const imageCases: readonly [ModuleImageKind, CudaVersion, CudaVersion, boolean, string][] = [
     ['cubin', v(12, 0), v(12, 8), true, 'minor version compatibility within 12.x'],
     ['cubin', v(12, 9), v(13, 0), false, 'a 13.x CUBIN needs a 13.x driver'],
     ['cubin', v(13, 0), v(12, 8), true, 'a newer driver loads older CUBIN'],
@@ -218,9 +218,11 @@ describe('module images across CUDA 12.x and 13.x', () => {
     ['ptx', v(12, 8), v(12, 8), true, 'same version'],
     ['ptx', v(13, 0), v(12, 9), true, 'a newer driver JITs older PTX'],
     ['ptx', v(12, 9), v(13, 0), false, '13.x PTX on a 12.x driver'],
-  ] as const)(
+  ];
+
+  it.each(imageCases)(
     '%s: driver %o, NVRTC %o → loadable %s (%s)',
-    (kind: ModuleImageKind, driver, nvrtc, loadable) => {
+    (kind, driver, nvrtc, loadable) => {
       const error = catchError(() => {
         requireLoadableImage(driver, nvrtc, kind);
       });

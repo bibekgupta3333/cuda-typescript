@@ -107,7 +107,7 @@ export const checkDriverVersion = (encoded: number): CudaVersion => {
  */
 export const readDriverVersion = (driver: CudaDriverApi): CudaVersion => {
   check(driver.cuInit(0), 'cuInit');
-  const encoded: Out<number> = [];
+  const encoded: Out<number> = [null];
   check(driver.cuDriverGetVersion(encoded), 'cuDriverGetVersion');
   return checkDriverVersion(encoded[0] ?? 0);
 };

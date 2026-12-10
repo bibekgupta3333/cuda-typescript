@@ -12,6 +12,7 @@ import {
   type FileSystemProbe,
   type PathfinderOptions,
 } from '../src/index.js';
+import { catchError } from './catch-error.js';
 
 /** An in-memory file system: a set of files and a map of directory listings. */
 class FakeProbe implements FileSystemProbe {
@@ -37,15 +38,6 @@ const linux = (options: PathfinderOptions = {}): Pathfinder =>
 
 const failingOpen = (path: string): never => {
   throw new Error(`dlopen ${path}: cannot open shared object file`);
-};
-
-const catchError = (action: () => unknown): unknown => {
-  try {
-    action();
-  } catch (error) {
-    return error;
-  }
-  throw new Error('expected an error');
 };
 
 describe('Pathfinder.load', () => {
