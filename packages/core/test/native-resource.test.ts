@@ -1,29 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { DisposedError, NativeResource } from '@cuda-typescript/core';
+import { DisposedError, GpuError, GpuResourceWarning } from '@cuda-typescript/core';
 
-/** Test double: counts releases and can make the release fail. */
-class Probe extends NativeResource {
-  public releases = 0;
-  readonly #failure: unknown;
-
-  constructor(failure?: unknown) {
-    super('Probe');
-    this.#failure = failure;
-  }
-
-  public use(): string {
-    this.assertNotDisposed();
-    return 'used';
-  }
-
-  protected releaseNative(): void {
-    this.releases += 1;
-    // Native layers can fail with values that aren't Error objects.
-    // eslint-disable-next-line @typescript-eslint/only-throw-error
-    if (this.#failure !== undefined) throw this.#failure;
-  }
-}
+import { Probe } from './support/probe.js';
+import { captureWarnings } from './support/warnings.js';
 
 describe('NativeResource', () => {
   afterEach(() => {
@@ -34,53 +14,105 @@ describe('NativeResource', () => {
     const probe = new Probe();
     expect(probe.disposed).toBe(false);
     expect(probe.use()).toBe('used');
+    probe.dispose();
   });
 
   it('releases once, however often dispose() is called', () => {
     const probe = new Probe();
     probe.dispose();
     probe.dispose();
+    probe[Symbol.dispose]();
     expect(probe.disposed).toBe(true);
     expect(probe.releases).toBe(1);
   });
 
-  it('is released by `using`', () => {
+  it('is released by `using`, once, even if dispose() was called inside the scope', () => {
     const probe = new Probe();
     {
       using scoped = probe;
       expect(scoped.use()).toBe('used');
+      scoped.dispose();
     }
     expect(probe.disposed).toBe(true);
     expect(probe.releases).toBe(1);
   });
 
-  it('throws DisposedError naming the resource after dispose()', () => {
+  it('is released by `using` when the scope throws', () => {
     const probe = new Probe();
+    expect(() => {
+      using scoped = probe;
+      scoped.use();
+      throw new Error('scope failed');
+    }).toThrow('scope failed');
+    expect(probe.releases).toBe(1);
+  });
+
+  it('throws DisposedError naming the resource after dispose()', () => {
+    const probe = new Probe('Buffer');
     probe.dispose();
     expect(() => probe.use()).toThrow(DisposedError);
-    expect(() => probe.use()).toThrow('Probe has been disposed');
+    expect(() => probe.use()).toThrow('Buffer has been disposed');
+    try {
+      probe.use();
+    } catch (error) {
+      expect(error).toBeInstanceOf(GpuError);
+      expect((error as DisposedError).resource).toBe('Buffer');
+    }
   });
 
   it('turns a failed release into a warning, never a throw, and never retries', () => {
-    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
-    const probe = new Probe(new Error('cuMemFree failed'));
+    const warnings = captureWarnings();
+    const failure = Object.assign(new Error('cuMemFree failed'), { code: 'CUDA_ERROR_UNKNOWN' });
+    const probe = new Probe('Buffer', { failure });
     expect(() => {
       probe.dispose();
     }).not.toThrow();
     probe.dispose();
     expect(probe.releases).toBe(1);
     expect(probe.disposed).toBe(true);
-    expect(warn).toHaveBeenCalledOnce();
-    expect(warn).toHaveBeenCalledWith('Probe release failed: cuMemFree failed', {
-      type: 'GpuResourceWarning',
+    expect(() => probe.use()).toThrow(DisposedError);
+
+    expect(warnings()).toHaveLength(1);
+    const [warning] = warnings();
+    expect(warning).toBeInstanceOf(GpuResourceWarning);
+    expect(warning).toMatchObject({
+      name: 'GpuResourceWarning',
+      code: 'GPU_RESOURCE_RELEASE_FAILED',
+      resource: 'Buffer',
+      message: 'Buffer release failed: cuMemFree failed',
     });
+    // The native error, with its code, reaches the listener unchanged.
+    expect((warning as GpuResourceWarning).cause).toBe(failure);
   });
 
-  it('reports non-Error release failures as text', () => {
-    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
-    new Probe('status 7').dispose();
-    expect(warn).toHaveBeenCalledWith('Probe release failed: status 7', {
-      type: 'GpuResourceWarning',
+  it('reports non-Error release failures as text and keeps them as the cause', () => {
+    const warnings = captureWarnings();
+    new Probe('Probe', { failure: 'status 7' }).dispose();
+    expect(warnings()).toEqual([
+      expect.objectContaining({
+        code: 'GPU_RESOURCE_RELEASE_FAILED',
+        message: 'Probe release failed: status 7',
+        cause: 'status 7',
+      }),
+    ]);
+  });
+
+  it('does not throw from `using` when the release fails', () => {
+    const warnings = captureWarnings();
+    expect(() => {
+      using probe = new Probe('Probe', { failure: new Error('boom') });
+      probe.use();
+    }).not.toThrow();
+    expect(warnings()).toHaveLength(1);
+  });
+
+  it('reaches the process warning listeners as a GpuResourceWarning', async () => {
+    const received = new Promise<Error>((resolve) => {
+      process.once('warning', resolve);
     });
+    new Probe('Stream', { failure: new Error('busy') }).dispose();
+    const warning = await received;
+    expect(warning).toBeInstanceOf(GpuResourceWarning);
+    expect(warning.message).toBe('Stream release failed: busy');
   });
 });
