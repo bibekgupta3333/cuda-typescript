@@ -1,8 +1,13 @@
 # Architecture Decision Records
 
 One file per decision, numbered and never renumbered. To change a decision,
-add a new ADR that supersedes the old one, and set the old one's status to
-`Superseded by NNNN`.
+add a new ADR that supersedes the old one. Accepted ADRs are never otherwise
+edited. The only allowed edits are:
+
+- the status line: `Superseded by NNNN`, or `Partially superseded by NNNN (scope)`
+  when only a named part of the decision changes;
+- one `See also:` line under the status, pointing to a proposed ADR under
+  review that would change it.
 
 | ADR                                                | Decision                                                     | Status   |
 | -------------------------------------------------- | ------------------------------------------------------------ | -------- |
@@ -14,7 +19,7 @@ add a new ADR that supersedes the old one, and set the old one's status to
 | [0006](0006-kernel-source-per-backend.md)          | One kernel source per backend dialect (MVP)                  | Accepted |
 | [0007](0007-agent-documentation.md)                | `AGENTS.md` + `agents/` as the agent guide                   | Accepted |
 | [0008](0008-async-gpu-synchronization.md)          | GPU waits are Promises; never block the event loop           | Accepted |
-| [0009](0009-cuda-completion-via-host-callbacks.md) | CUDA completion through host callbacks, not worker threads   | Proposed |
+| [0009](0009-cuda-completion-via-host-callbacks.md) | CUDA async execution, completion and failure model           | Proposed |
 
 ## Template
 
