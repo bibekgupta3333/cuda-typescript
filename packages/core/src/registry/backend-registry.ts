@@ -1,5 +1,6 @@
 import type { Availability, Backend } from '../contracts/backend.js';
 import { BackendUnavailableError } from '../errors/backend-unavailable-error.js';
+import { messageOf } from '../internal/message-of.js';
 import { BACKEND_ENV_VAR, type EnvironmentSource, backendOverride } from './environment.js';
 
 /** Options for {@link BackendRegistry}. */
@@ -195,6 +196,3 @@ const runProbe = async (backend: Backend): Promise<Probe> => {
     };
   }
 };
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);

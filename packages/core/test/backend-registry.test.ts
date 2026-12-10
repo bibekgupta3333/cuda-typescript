@@ -160,6 +160,17 @@ describe('BackendRegistry probes that throw', () => {
       reason: 'isAvailable() threw: boom',
     });
   });
+  it('records a thrown value that cannot be converted to a string', async () => {
+    const registry = registryOf([
+      [new ProbeBackend('broken', { throws: Object.create(null) as unknown }), 0],
+    ]);
+    await expect(registry.availability('broken')).resolves.toEqual({
+      available: false,
+      reason: 'isAvailable() threw: [object Object]',
+    });
+    const error = await rejectionOf(registry.select());
+    expect(error).toBeInstanceOf(BackendUnavailableError);
+  });
 });
 
 describe('BackendRegistry.availability', () => {
