@@ -2,7 +2,7 @@
 
 Backend contracts and the public, backend-agnostic API. Backends implement these contracts.
 
-Status: in progress. Available now: the error model (`GpuError` and its subclasses, WBS 2.3) and a **draft** of the contracts that vectorAdd needs (WBS W1). See [the WBS](../../docs/plan/wbs.md) for the plan and [the docs index](../../docs/README.md).
+Status: in progress. Available now: the error model (`GpuError` and its subclasses, WBS 2.3), the `BackendRegistry` (WBS 2.5) and a **draft** of the contracts that vectorAdd needs (WBS W1). See [the WBS](../../docs/plan/wbs.md) for the plan and [the docs index](../../docs/README.md).
 
 ## Draft contracts (experimental)
 
@@ -53,6 +53,24 @@ process.on('warning', (warning) => {
   if (warning instanceof GpuResourceWarning) log(warning.code, warning.resource);
 });
 ```
+
+## Backend selection
+
+`BackendRegistry` picks the backend to use. Register backends with a priority;
+`select()` returns the highest-priority one that is available on this host,
+probing each `isAvailable()` lazily, once:
+
+```ts
+const registry = new BackendRegistry(); // reads CUDA_TS_BACKEND from process.env
+registry.register(cudaBackend, { priority: 2 });
+registry.register(metalBackend, { priority: 1 });
+const backend = await registry.select(); // or select({ name: 'metal' })
+```
+
+`CUDA_TS_BACKEND=metal` forces a backend, over priority and an explicit name,
+with no fallback. When nothing is usable, `select()` rejects with a
+`BackendUnavailableError` whose `reasons` explain each backend. Details:
+[backend selection](../../docs/architecture/backend-contract.md#backend-selection-wbs-25).
 
 ## Errors
 

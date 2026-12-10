@@ -15,7 +15,7 @@ where it refines the sketch below.
 
 ```ts
 abstract class Backend {
-  abstract readonly name: 'cuda' | 'metal';
+  abstract readonly name: string; // unique registry key; shipped backends use BackendName ('cuda' | 'metal')
   abstract readonly kernelLanguage: 'cuda-cpp' | 'msl';
   abstract isAvailable(): Promise<Availability>; // never throws; explains why not
   abstract devices(): readonly Device[];
@@ -153,6 +153,45 @@ backends; 2.1 confirms or revises them with the W2/W3 and S1 lessons.
 - **Resource contracts pass their contract name to `NativeResource`**
   (`Buffer`, `Stream`, ...), so `DisposedError.resource` names the contract,
   not the backend class.
+- **`Backend.name` is a `string`, not `BackendName`** (WBS 2.5). The registry
+  keys backends by `name`, so fakes and third-party backends need their own names
+  (`'fake'`) without posing as `'metal'`. `BackendName` (`'cuda' | 'metal'`)
+  stays as the documented names of the shipped backends. A separate registry key
+  was rejected: one backend would then have two names that can disagree with
+  `CUDA_TS_BACKEND`.
+
+## Backend selection (WBS 2.5)
+
+`BackendRegistry` (`packages/core/src/registry/`) holds the registered backends
+and picks one. The umbrella package (WBS 5.1) owns the default instance.
+
+- `register(backend, { priority })` keys the backend by `backend.name` (non-empty,
+  no whitespace, unique) and does not probe it. Higher `priority` is tried first;
+  ties keep registration order. Bad input throws `RangeError`.
+- `select({ name? })` resolves the backend, in this order:
+  1. `CUDA_TS_BACKEND` (trimmed; blank means unset), read on every call from an
+     injected `EnvironmentSource` (default `process.env`). It wins over an
+     explicit name, and a failure message names an explicit name it ignored. An
+     unregistered value rejects with `BackendUnavailableError`.
+  2. An explicit `name`. An unregistered name is an argument error (`RangeError`).
+  3. Otherwise the highest-priority backend whose `isAvailable()` resolves
+     `{ available: true }`.
+
+  A forced or named backend never falls back: if it is unavailable, `select()`
+  rejects with `BackendUnavailableError` and its reason. If no backend is usable,
+  the error's `reasons` holds one reason per backend.
+
+- Probes are lazy and cached: `isAvailable()` runs the first time a backend is
+  considered, once per backend (shared by concurrent calls), and backends below
+  the first available one are never probed. `availability(name)` exposes the
+  cached result.
+- `isAvailable()` must not throw, but the registry doesn't trust it: a throw or
+  rejection counts as unavailable with the reason `isAvailable() threw: <message>`,
+  and the error is kept as the `cause` of the `BackendUnavailableError` (an
+  `AggregateError` when selecting by priority). A resolved value that isn't a
+  well-formed `Availability` (not an object, no boolean `available`, or
+  `available: false` without a string `reason`) counts as unavailable with the
+  reason `isAvailable() returned an invalid result: <problem>`.
 
 ## Capabilities (initial list)
 
