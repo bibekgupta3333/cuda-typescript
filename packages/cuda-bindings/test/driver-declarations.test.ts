@@ -43,9 +43,18 @@ describe('DRIVER_DECLARATIONS', () => {
     expect(declaration.signature).toMatch(/^CUresult /);
   });
 
-  it('marks only cuEventSynchronize as blocking (ADR 0009)', () => {
-    expect(declarations.filter(([, { blocking }]) => blocking).map(([method]) => method)).toEqual([
+  it('flags exactly the calls that may block (ADR 0009)', () => {
+    expect(
+      declarations
+        .filter(([, { mayBlock }]) => mayBlock)
+        .map(([method]) => method)
+        .toSorted(),
+    ).toEqual([
+      'cuDevicePrimaryCtxReset',
       'cuEventSynchronize',
+      'cuMemFree',
+      'cuMemFreeHost',
+      'cuModuleLoadData',
     ]);
   });
 
@@ -71,11 +80,11 @@ describe('DRIVER_DECLARATIONS', () => {
 
 describe('symbolOf', () => {
   it('reads the function name from a signature', () => {
-    expect(symbolOf({ signature: 'void *  foo_v2 (int x)', blocking: false })).toBe('foo_v2');
+    expect(symbolOf({ signature: 'void *  foo_v2 (int x)' })).toBe('foo_v2');
   });
 
   it('rejects a malformed signature', () => {
-    expect(() => symbolOf({ signature: 'not a prototype', blocking: false })).toThrow(SyntaxError);
+    expect(() => symbolOf({ signature: 'not a prototype' })).toThrow(SyntaxError);
   });
 });
 

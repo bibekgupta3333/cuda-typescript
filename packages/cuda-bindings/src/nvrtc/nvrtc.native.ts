@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 
-import type { KoffiLibrary, KoffiTypeRegistry } from '../driver/koffi-driver-binding.js';
+import type { KoffiLibrary, KoffiTypeRegistry } from '../koffi/koffi-binding.js';
 import { Pathfinder, type LoadedLibrary } from '../pathfinder/pathfinder.js';
 import { bindNvrtc, declareNvrtcTypes } from './koffi-nvrtc-binding.js';
 import type { NvrtcApi } from './nvrtc-api.js';

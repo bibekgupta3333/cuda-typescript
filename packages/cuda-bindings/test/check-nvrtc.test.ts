@@ -36,7 +36,7 @@ describe('checkNvrtc', () => {
     nvrtc.results.nvrtcVersion = NVRTC_RESULT.codeOf('NVRTC_ERROR_INVALID_INPUT');
     expect(
       catchError(() => {
-        checkNvrtc(nvrtc.nvrtcVersion([], []), 'nvrtcVersion');
+        checkNvrtc(nvrtc.nvrtcVersion([null], [null]), 'nvrtcVersion');
       }),
     ).toMatchObject({ code: 3, resultName: 'NVRTC_ERROR_INVALID_INPUT', api: 'nvrtcVersion' });
   });

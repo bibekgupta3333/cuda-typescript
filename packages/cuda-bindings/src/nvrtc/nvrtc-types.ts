@@ -1,4 +1,4 @@
-import type { OpaqueHandle } from '../driver/driver-types.js';
+import type { OpaqueHandle, Out } from '../driver/driver-types.js';
 
 /**
  * TypeScript shapes of the NVRTC types used by {@link NvrtcApi}. They describe what
@@ -14,5 +14,6 @@ export type NvrtcProgram = OpaqueHandle<'nvrtcProgram'>;
 /**
  * An in/out parameter: pass a one-element array holding the value; the binding may
  * overwrite index 0 (koffi's `_Inout_` convention). `nvrtcDestroyProgram` sets it to `null`.
+ * Same shape as `Out<T>`.
  */
-export type InOut<T> = [value: T | null];
+export type InOut<T> = Out<T>;

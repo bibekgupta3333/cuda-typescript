@@ -110,7 +110,7 @@ describe('bindNvrtc', () => {
       },
     });
     expect(signatures).toEqual(declarations.map(([, { signature }]) => signature));
-    expect(api.nvrtcVersion([], [])).toBe(0);
+    expect(api.nvrtcVersion([null], [null])).toBe(0);
     expect(Object.isFrozen(api)).toBe(true);
   });
 

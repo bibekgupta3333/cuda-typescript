@@ -15,11 +15,12 @@ export type CUdevice = number;
  */
 export type CUdeviceptr = number | bigint;
 
-/** An opaque native pointer, branded so handles of different kinds can't be mixed up. */
-export interface OpaqueHandle<Kind extends string> {
-  /** Type-only brand; there is no such property at run time. */
-  readonly __cudaHandle: Kind;
-}
+/**
+ * An opaque native pointer. At run time it is a `bigint` (the address, as koffi 3.5
+ * returns pointers); a NULL pointer is `null`, so nullable parameters say `| null`. The
+ * brand is type-only and keeps handles of different kinds from being mixed up.
+ */
+export type OpaqueHandle<Kind extends string> = bigint & { readonly __cudaHandle: Kind };
 
 /** `CUcontext`. */
 export type CUcontext = OpaqueHandle<'CUcontext'>;
@@ -42,7 +43,8 @@ export type NativePointer = OpaqueHandle<'NativePointer'>;
 export type HostFunctionPointer = OpaqueHandle<'CUhostFn'>;
 
 /**
- * An output parameter: pass an empty array and the binding writes the value to
- * index 0 (koffi's `_Out_` convention). Read it only after the call succeeded.
+ * An output parameter: pass `[null]` and the binding writes the value to index 0
+ * (koffi's `_Out_` convention). koffi writes only into an existing slot, so an empty
+ * array stays empty. Read the value only after the call succeeded.
  */
-export type Out<T> = [value?: T];
+export type Out<T> = [T | null];

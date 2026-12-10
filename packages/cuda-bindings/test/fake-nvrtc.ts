@@ -3,13 +3,16 @@ import type { InOut, NvrtcApi, NvrtcProgram, NvrtcResult, Out } from '../src/ind
 const encoder = new TextEncoder();
 const cString = (text: string): Uint8Array => encoder.encode(`${text}\0`);
 
-/** Writes an output parameter the way koffi does, without assigning to the parameter. */
-const write = <T>(out: [value?: T] | [value: T | null], value: T | null): void => {
-  out.splice(0, out.length, value as T);
+/**
+ * Writes an output parameter the way koffi does: only into an existing slot, so a
+ * caller that passes `[]` instead of `[null]` sees nothing (as with real koffi).
+ */
+const write = <T>(out: (T | null)[], value: T | null): void => {
+  if (out.length > 0) out.splice(0, 1, value);
 };
 
-/** The program handle the fake hands out. */
-export const FAKE_PROGRAM = { fake: 'program' } as unknown as NvrtcProgram;
+/** The program handle the fake hands out (handles are branded `bigint` addresses). */
+export const FAKE_PROGRAM = 0x7f00_1000n as NvrtcProgram;
 
 /**
  * A no-GPU {@link NvrtcApi} for tests: every call is recorded and returns
