@@ -1,0 +1,24 @@
+{
+  "name": "@cuda-typescript/core",
+  "version": "0.0.0",
+  "description": "Backend-agnostic GPU compute API: contracts, backend registry, resource lifecycle, errors.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": {
+      "@cuda-typescript/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run"
+  }
+}
