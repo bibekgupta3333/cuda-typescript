@@ -149,14 +149,41 @@ fix into an example test, so it is checked on every run regardless of the seed.
 ## Fault injection
 
 Backends receive their native layer (CUDA bindings, Metal addon) through an
-interface. Tests replace it with the fakes from `packages/test-kit` (WBS 10.5)
-to make any call fail with any native code, then assert:
+interface. Tests replace it with a fake that can make any call fail with any
+native code, then assert:
 
-- the right `GpuError` subclass, code and API name are thrown;
-- nothing half-created is returned and nothing created earlier leaks (rollback);
-- `dispose()` still never throws.
+- the right `GpuError` subclass, code, domain and API name are thrown, and the
+  injected native error is in the cause chain (`causeChain(error)` from the test-kit);
+- nothing half-created is returned and nothing created earlier leaks (rollback):
+  the fake's live-handle count returns to where it was;
+- `dispose()` still never throws; a failed release is a `GpuResourceWarning` and
+  is never retried.
 
-This is how CUDA backend logic is tested on machines without an NVIDIA GPU.
+The machinery is split ([ADR 0010](../adr/0010-fault-injection-harness-split.md)):
+`FaultPlan` in `packages/test-kit` decides which calls fail, and each backend's
+fake (Metal: `packages/metal/test/support/fake-metal-native.ts`) implements the
+native interface and owns a plan:
+
+```ts
+const native = new FakeMetalNative();
+native.failNext('newBuffer', injected); // the next call
+native.faults.fail('openDevice', { error }, { skip: 1 }); // the second call
+native.faults.fail('bufferWrite', { error }, { times: Infinity }); // every call
+native.faults.fail('dispatch', { error }, { when: (queue) => queue === 3 }); // by argument
+native.faults.assertAllFired(); // a fault that never fired tests nothing
+```
+
+Command-buffer failures go through the same callback as real completions:
+`native.complete({ status: 5, errorCode, errorDomain })` posts any
+`MTLCommandBufferError` code, and `native.drop()` loses a completion.
+
+`packages/metal/test/fault-injection.test.ts` runs a whole vectorAdd round trip
+once, takes every native call it made (`faults.points()`), and reruns it failing
+each call in turn with two codes. That sweep checks the invariants above for every
+call, so a new native call in that path gets fault coverage automatically.
+
+This is also how CUDA backend logic is tested on machines without an NVIDIA GPU
+(WBS 10.5b).
 
 ## Hardware gating
 
