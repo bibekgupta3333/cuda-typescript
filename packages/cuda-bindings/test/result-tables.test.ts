@@ -115,7 +115,8 @@ describe('ResultCodeTable', () => {
   });
 
   it('rejects a name outside the table', () => {
-    expect(() => table.codeOf('NOPE')).toThrow(RangeError);
+    // Only reachable by bypassing the types.
+    expect(() => table.codeOf('NOPE' as never)).toThrow(RangeError);
   });
 
   it.each([

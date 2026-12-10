@@ -18,6 +18,12 @@ The test levels, what each proves and when each runs are defined once in the
 
 The HTML coverage report is written to `coverage/index.html`.
 
+## Type-level tests
+
+`*.test-d.ts` files hold type-level tests (`expectTypeOf`, `@ts-expect-error`). Vitest
+type-checks them with `tsc` in every package whose `test/` folder has a `tsconfig.json`; the
+same run type-checks the other test files there too. See WBS 10.2.
+
 ## Coverage gates
 
 Thresholds live in `vitest.config.ts` and match the

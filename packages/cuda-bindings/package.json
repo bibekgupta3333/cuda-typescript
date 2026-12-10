@@ -22,6 +22,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cuda-typescript/core": "workspace:*"
+    "@cuda-typescript/core": "workspace:*",
+    "koffi": "3.5.0"
   }
 }

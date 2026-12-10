@@ -2,7 +2,7 @@
 
 Low-level, close-to-C bindings for the CUDA Driver API and NVRTC, and runtime discovery of the NVIDIA libraries (the equivalent of `cuda.pathfinder` + `cuda.bindings`).
 
-Status: pathfinder (WBS 3.1) and result-code tables (WBS 3.4) done. See [the WBS](../../docs/plan/wbs.md) for the plan and [the docs index](../../docs/README.md).
+Status: pathfinder (WBS 3.1), result-code tables (WBS 3.4) and the Driver API binding interface (WBS 3.2a) done; hardware verification of the Driver API (WBS 3.2b) is pending. See [the WBS](../../docs/plan/wbs.md) for the plan and [the docs index](../../docs/README.md).
 
 ## Pathfinder (WBS 3.1)
 
@@ -91,3 +91,44 @@ Differences from cuda-python:
   unchanged; `resultName` is the enumerator name (`undefined` for a code newer than the table,
   which the message calls "unrecognized"); `api` is the failing function; `cause` is kept.
   Mapping codes to other error types (`DeviceLostError`, `CompileError`) belongs to the backend.
+
+## Driver API bindings (WBS 3.2a)
+
+```ts
+import { check, DRIVER_FLAGS, loadCudaDriver, type Out } from '@cuda-typescript/cuda-bindings';
+
+const { handle: cu } = loadCudaDriver(); // throws LibraryNotFoundError without a driver
+check(cu.cuInit(0), 'cuInit');
+const version: Out<number> = [null]; // koffi writes into index 0
+check(cu.cuDriverGetVersion(version), 'cuDriverGetVersion');
+```
+
+- `CudaDriverApi` is the subset the backend needs, 1:1 with the C functions: init, version,
+  device queries, primary context, `cuCtxSetCurrent`/`cuCtxGetCurrent`, memory (including
+  `cuMemAllocAsync`/`cuMemFreeAsync` and pinned `cuMemHostAlloc`), async copies, modules,
+  `cuLaunchKernel`, streams (`cuStreamWaitEvent`), events (record, query, synchronize) and
+  `cuLaunchHostFunc`. Methods return the raw `CUresult`; output parameters are one-element
+  arrays (`Out<T>`): pass `[null]`, because koffi writes only into an existing slot (`[]` stays
+  empty). Handles are `bigint` addresses at run time (koffi 3.5), branded by kind in the types,
+  and NULL is `null`.
+- `check(result, api)` is the only status check: it returns on `CUDA_SUCCESS` and otherwise
+  throws `CudaError` with the code unchanged. Query calls branch on `CUDA_ERROR_NOT_READY`
+  first.
+- `DRIVER_DECLARATIONS` is the koffi declaration table (method → C signature with the exported
+  symbol, such as `cuMemAlloc_v2`, plus a `mayBlock` flag). `mayBlock` marks calls that can
+  wait for GPU work or run long host work: `cuEventSynchronize` (always waits; worker only),
+  `cuMemFree`, `cuMemFreeHost`, `cuModuleLoadData` (PTX JIT) and `cuDevicePrimaryCtxReset`. On a
+  JS thread they are allowed only when the wait is known to be bounded
+  ([ADR 0009](../../docs/adr/0009-cuda-completion-via-host-callbacks.md)).
+  `DRIVER_TYPES` declares the handle and alias types; `DRIVER_FLAGS` holds the event, stream
+  and host-allocation flags.
+- Async copies accept only `HostPointer` (memory from `cuMemHostAlloc`), so pageable JS memory
+  can't reach them (ADR 0009).
+- `src/driver/driver.native.ts` (`loadCudaDriver`) is the only code that loads `libcuda`. It is
+  excluded from the PR coverage gate (WBS 10.15) and requires koffi lazily, so importing the
+  package never loads native code.
+- Tests check that the table has exactly one entry per interface method with matching arity
+  (through `test/fake-cuda-driver.ts`, the no-GPU driver used for fault injection), and that
+  koffi parses every signature. Nothing here has run against a real driver yet (WBS 3.2b).
+- koffi is pinned at 3.5.0. pnpm skips its install script (`allowBuilds: koffi: false` in
+  `pnpm-workspace.yaml`), because the prebuilt binaries come from its optional dependencies.
