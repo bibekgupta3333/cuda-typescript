@@ -197,13 +197,15 @@ requireLoadableImage(driver, compiler.version(), target.kind); // before compili
 - `decodeCudaVersion` decodes `cuDriverGetVersion` / `CUDA_VERSION` integers,
   `major * 1000 + minor * 10` (12080 → 12.8, 13000 → 13.0); `encodeCudaVersion`,
   `formatCudaVersion`, `compareCudaVersions` and `isCudaVersionAtLeast` go with it. All pure.
-- `MINIMUM_DRIVER_VERSION` is CUDA 12.0: the Driver API table binds the CUDA 12 ABI, and
-  cuda-python supports the 12 and 13 series. Newer drivers (14.x and up) are accepted,
-  because the Driver API is backward compatible.
+- `MINIMUM_DRIVER_VERSION` is CUDA 12.0. This is project policy, not an ABI limit: we
+  support and test the CUDA 12 and 13 series, as cuda-python does. Newer drivers (14.x and
+  up) are accepted, because the Driver API is backward compatible.
 - `checkDriverVersion(encoded)` / `readDriverVersion(driver)` throw `UnsupportedDriverError`
   (a `BackendUnavailableError`, `api: 'cuDriverGetVersion'`) when the driver is older,
-  naming the driver's CUDA version, the raw integer and the minimum. A reported 0 means no
-  driver is installed, and the message says so. A failing `cuDriverGetVersion` throws
+  naming the driver's CUDA version, the raw integer and the minimum. A reported 0 is
+  handled defensively as "no usable driver" (the Runtime API documents 0 as "no driver
+  installed"; unverified for the Driver API). `readDriverVersion` calls `cuInit(0)` first,
+  as the Driver API docs require; a failing `cuInit` or `cuDriverGetVersion` throws
   `CudaError` from `check()`.
 - `DRIVER_FEATURES` lists the version each feature the backend uses needs:
   `memoryPools` (`cuMemAllocAsync`, `cuMemFreeAsync`) 11.2, `hostFunctions`

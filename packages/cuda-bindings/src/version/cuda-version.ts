@@ -12,7 +12,8 @@ const isCount = (value: number): boolean => Number.isSafeInteger(value) && value
 /**
  * Decodes the integer `cuDriverGetVersion` writes (and `CUDA_VERSION` in `cuda.h`),
  * `major * 1000 + minor * 10`: 12080 → 12.8, 13000 → 13.0, 11020 → 11.2. The units
- * digit is always 0 and is ignored. `0` means no driver is installed and decodes to 0.0.
+ * digit is always 0 and is ignored. `0` decodes to 0.0 (the Runtime API documents 0 as
+ * "no driver installed"; that is unverified for the Driver API).
  * Pure; the result is frozen.
  *
  * @throws {RangeError} unless `encoded` is a non-negative safe integer

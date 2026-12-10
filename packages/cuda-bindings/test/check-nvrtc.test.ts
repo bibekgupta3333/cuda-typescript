@@ -1,16 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { checkNvrtc, NVRTC_RESULT, NvrtcError } from '../src/index.js';
+import { catchError } from './catch-error.js';
 import { FakeNvrtc } from './fake-nvrtc.js';
-
-const catchError = (action: () => void): unknown => {
-  try {
-    action();
-  } catch (error) {
-    return error;
-  }
-  return undefined;
-};
 
 describe('checkNvrtc', () => {
   it('returns on NVRTC_SUCCESS', () => {

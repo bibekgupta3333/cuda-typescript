@@ -19,7 +19,3 @@ export {
   type DriverFeatureName,
   type ModuleImageKind,
 } from './driver-version-gate.js';
-export {
-  UnsupportedDriverError,
-  type UnsupportedDriverErrorOptions,
-} from './unsupported-driver-error.js';

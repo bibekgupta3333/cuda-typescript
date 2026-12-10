@@ -1,10 +1,10 @@
 import { BackendUnavailableError } from '@cuda-typescript/core';
 
-import type { CudaVersion } from './cuda-version.js';
+import type { CudaVersion } from '../version/cuda-version.js';
 
 /** Options for {@link UnsupportedDriverError}. */
 export interface UnsupportedDriverErrorOptions {
-  /** The driver's version (`cuDriverGetVersion`); 0.0 when no driver is installed. */
+  /** The driver's version (`cuDriverGetVersion`); 0.0 when it reported 0 (no usable driver). */
   readonly driverVersion: CudaVersion;
   /** The oldest driver version that would work. */
   readonly requiredVersion: CudaVersion;

@@ -7,14 +7,15 @@ import {
   isCudaVersionAtLeast,
   type CudaVersion,
 } from './cuda-version.js';
-import { UnsupportedDriverError } from './unsupported-driver-error.js';
+import { UnsupportedDriverError } from '../errors/unsupported-driver-error.js';
 
 const version = (major: number, minor: number): CudaVersion => Object.freeze({ major, minor });
 
 /**
- * The oldest driver cuda-typescript runs on: CUDA 12.0. `DRIVER_DECLARATIONS` binds the
- * CUDA 12 ABI (`_v2` symbols) and cuda-python, the reference, supports the CUDA 12 and 13
- * series. Drivers newer than 13.x are accepted: the driver API is backward compatible.
+ * The oldest driver cuda-typescript supports: CUDA 12.0. This is project policy, not an
+ * ABI limit: we test and support the CUDA 12 and 13 series, as cuda-python does, and
+ * older drivers may well bind every symbol we use. Drivers newer than 13.x are accepted,
+ * because the Driver API is backward compatible.
  */
 export const MINIMUM_DRIVER_VERSION: CudaVersion = version(12, 0);
 
@@ -68,13 +69,13 @@ const UPDATE = 'Update the NVIDIA driver.';
  *
  * @returns the decoded version (frozen)
  * @throws {RangeError} if `encoded` isn't a non-negative safe integer
- * @throws {UnsupportedDriverError} if no driver is installed (0) or it is older than CUDA 12.0
+ * @throws {UnsupportedDriverError} if it reports 0 (no usable driver) or a version older than CUDA 12.0
  */
 export const checkDriverVersion = (encoded: number): CudaVersion => {
   const driver = decodeCudaVersion(encoded);
   if (encoded === 0) {
     throw new UnsupportedDriverError(
-      `No NVIDIA driver is installed (cuDriverGetVersion reported 0). cuda-typescript needs a driver for CUDA ${formatCudaVersion(MINIMUM_DRIVER_VERSION)} or newer.`,
+      `cuDriverGetVersion reported 0 (no usable driver). cuda-typescript needs a driver for CUDA ${formatCudaVersion(MINIMUM_DRIVER_VERSION)} or newer. ${UPDATE}`,
       {
         driverVersion: driver,
         requiredVersion: MINIMUM_DRIVER_VERSION,
@@ -96,13 +97,16 @@ export const checkDriverVersion = (encoded: number): CudaVersion => {
 };
 
 /**
- * Reads the driver version with `cuDriverGetVersion` (no `cuInit` needed) and checks it
- * with {@link checkDriverVersion}.
+ * Initializes the driver (`cuInit(0)`, which is idempotent), reads its version with
+ * `cuDriverGetVersion` and checks it with {@link checkDriverVersion}. `cuInit` comes
+ * first because the Driver API docs require it before any other call; whether
+ * `cuDriverGetVersion` works without it is unverified.
  *
- * @throws {CudaError} if `cuDriverGetVersion` fails
+ * @throws {CudaError} if `cuInit` or `cuDriverGetVersion` fails
  * @throws {UnsupportedDriverError} if the driver is too old
  */
 export const readDriverVersion = (driver: CudaDriverApi): CudaVersion => {
+  check(driver.cuInit(0), 'cuInit');
   const encoded: Out<number> = [];
   check(driver.cuDriverGetVersion(encoded), 'cuDriverGetVersion');
   return checkDriverVersion(encoded[0] ?? 0);

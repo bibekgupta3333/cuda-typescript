@@ -22,18 +22,10 @@ import {
   type ModuleImageKind,
   type Out,
 } from '../src/index.js';
+import { catchError } from './catch-error.js';
 import { FakeCudaDriver } from './fake-cuda-driver.js';
 
 const v = (major: number, minor: number): CudaVersion => ({ major, minor });
-
-const catchError = (action: () => unknown): unknown => {
-  try {
-    action();
-  } catch (error) {
-    return error;
-  }
-  return undefined;
-};
 
 /** A fake driver that reports a chosen `cuDriverGetVersion` value. */
 class VersionedFakeDriver extends FakeCudaDriver {
@@ -86,10 +78,10 @@ describe('checkDriverVersion (faked driver versions)', () => {
     expect(message).toContain('Update the NVIDIA driver');
   });
 
-  it('says no driver is installed when cuDriverGetVersion reports 0', () => {
+  it('reports 0 as no usable driver', () => {
     const error = catchError(() => checkDriverVersion(0));
     expect(error).toBeInstanceOf(UnsupportedDriverError);
-    expect((error as Error).message).toContain('No NVIDIA driver is installed');
+    expect((error as Error).message).toContain('cuDriverGetVersion reported 0 (no usable driver)');
     expect(error).toMatchObject({ driverVersion: { major: 0, minor: 0 } });
   });
 
@@ -105,20 +97,28 @@ describe('checkDriverVersion (faked driver versions)', () => {
 });
 
 describe('readDriverVersion (fault injection through FakeCudaDriver)', () => {
-  it('reads and checks cuDriverGetVersion', () => {
+  it('initializes the driver, then reads and checks cuDriverGetVersion', () => {
     const driver = new VersionedFakeDriver(12080);
     expect(readDriverVersion(driver)).toEqual({ major: 12, minor: 8 });
-    expect(driver.calls.map(({ method }) => method)).toEqual(['cuDriverGetVersion']);
+    expect(driver.calls.map(({ method }) => method)).toEqual(['cuInit', 'cuDriverGetVersion']);
+    expect(driver.calls[0]?.args).toEqual([0]);
+  });
+
+  it('throws CudaError and skips the version query when cuInit fails', () => {
+    const driver = new VersionedFakeDriver(12080);
+    driver.results.cuInit = CU_RESULT.codeOf('CUDA_ERROR_NO_DEVICE');
+    const error = catchError(() => readDriverVersion(driver));
+    expect(error).toBeInstanceOf(CudaError);
+    expect(error).toMatchObject({ code: 100, api: 'cuInit' });
+    expect(driver.calls.map(({ method }) => method)).toEqual(['cuInit']);
   });
 
   it('throws UnsupportedDriverError for a too-old driver', () => {
     expect(() => readDriverVersion(new VersionedFakeDriver(11040))).toThrow(UnsupportedDriverError);
   });
 
-  it('treats a driver that writes nothing as no driver', () => {
-    expect(() => readDriverVersion(new VersionedFakeDriver(undefined))).toThrow(
-      'No NVIDIA driver is installed',
-    );
+  it('treats a driver that writes nothing as no usable driver', () => {
+    expect(() => readDriverVersion(new VersionedFakeDriver(undefined))).toThrow('no usable driver');
   });
 
   it('throws CudaError, keeping the code, when cuDriverGetVersion fails', () => {
