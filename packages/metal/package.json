@@ -1,0 +1,27 @@
+{
+  "name": "@cuda-typescript/metal",
+  "version": "0.0.0",
+  "description": "Metal / Metal Performance Shaders (Apple Silicon) backend for @cuda-typescript/core.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": {
+      "@cuda-typescript/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@cuda-typescript/core": "workspace:*"
+  }
+}

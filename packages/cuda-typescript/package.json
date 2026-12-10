@@ -1,0 +1,30 @@
+{
+  "name": "cuda-typescript",
+  "version": "0.0.0",
+  "description": "Typed GPU compute for Node.js with CUDA and Metal/MPS backends.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": {
+      "@cuda-typescript/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@cuda-typescript/core": "workspace:*",
+    "@cuda-typescript/cuda": "workspace:*",
+    "@cuda-typescript/cuda-bindings": "workspace:*",
+    "@cuda-typescript/metal": "workspace:*"
+  }
+}
