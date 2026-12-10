@@ -1,4 +1,5 @@
 import { DisposedError } from '../errors/disposed-error.js';
+import { messageOf } from '../internal/message-of.js';
 import { GpuResourceWarning } from './gpu-resource-warning.js';
 
 /**
@@ -94,6 +95,3 @@ export abstract class NativeResource implements Disposable {
    */
   protected abstract releaseNative(): void;
 }
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);

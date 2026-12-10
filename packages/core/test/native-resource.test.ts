@@ -51,13 +51,10 @@ describe('NativeResource', () => {
     const probe = new Probe('Buffer');
     probe.dispose();
     expect(() => probe.use()).toThrow(DisposedError);
-    expect(() => probe.use()).toThrow('Buffer has been disposed');
-    try {
-      probe.use();
-    } catch (error) {
-      expect(error).toBeInstanceOf(GpuError);
-      expect((error as DisposedError).resource).toBe('Buffer');
-    }
+    expect(() => probe.use()).toThrow(GpuError);
+    expect(() => probe.use()).toThrow(
+      expect.objectContaining({ resource: 'Buffer', message: 'Buffer has been disposed' }),
+    );
   });
 
   it('turns a failed release into a warning, never a throw, and never retries', () => {
@@ -97,6 +94,36 @@ describe('NativeResource', () => {
     ]);
   });
 
+  it.each([
+    ['a null-prototype object', () => Object.create(null) as unknown, '[object Object]'],
+    [
+      'an object whose toString throws',
+      () => ({
+        toString(): string {
+          throw new Error('toString failed');
+        },
+      }),
+      '[object Object]',
+    ],
+  ])('never throws when the release throws %s', (_, failure, text) => {
+    const warnings = captureWarnings();
+    const thrown = failure();
+    const probe = new Probe('Buffer', { failure: thrown });
+    expect(() => {
+      probe.dispose();
+    }).not.toThrow();
+    expect(probe.disposed).toBe(true);
+    expect(warnings()).toHaveLength(1);
+    const [warning] = warnings();
+    expect(warning).toBeInstanceOf(GpuResourceWarning);
+    expect(warning).toMatchObject({
+      code: 'GPU_RESOURCE_RELEASE_FAILED',
+      resource: 'Buffer',
+      message: `Buffer release failed: ${text}`,
+    });
+    expect((warning as GpuResourceWarning).cause).toBe(thrown);
+  });
+
   it('does not throw from `using` when the release fails', () => {
     const warnings = captureWarnings();
     expect(() => {
@@ -106,13 +133,18 @@ describe('NativeResource', () => {
     expect(warnings()).toHaveLength(1);
   });
 
-  it('reaches the process warning listeners as a GpuResourceWarning', async () => {
-    const received = new Promise<Error>((resolve) => {
-      process.once('warning', resolve);
-    });
-    new Probe('Stream', { failure: new Error('busy') }).dispose();
-    const warning = await received;
-    expect(warning).toBeInstanceOf(GpuResourceWarning);
-    expect(warning.message).toBe('Stream release failed: busy');
-  });
+  // A short timeout, so a warning that never arrives fails fast instead of hanging.
+  it(
+    'reaches the process warning listeners as a GpuResourceWarning',
+    { timeout: 500 },
+    async () => {
+      const received = new Promise<Error>((resolve) => {
+        process.once('warning', resolve);
+      });
+      new Probe('Stream', { failure: new Error('busy') }).dispose();
+      const warning = await received;
+      expect(warning).toBeInstanceOf(GpuResourceWarning);
+      expect(warning.message).toBe('Stream release failed: busy');
+    },
+  );
 });
