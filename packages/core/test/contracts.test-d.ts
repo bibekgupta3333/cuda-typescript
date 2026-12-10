@@ -3,11 +3,15 @@
 import { describe, expectTypeOf, it } from 'vitest';
 
 import {
+  type Availability,
   Backend,
+  type BackendName,
+  BackendRegistry,
   type Buffer,
   type CopyOptions,
   type Device,
   type Dim3,
+  type EnvironmentSource,
   type Kernel,
   type KernelArg,
   type KernelLanguage,
@@ -138,5 +142,20 @@ describe('factories, not constructors', () => {
     expectTypeOf(device.createStream()).toEqualTypeOf<Stream>();
     // @ts-expect-error abstract contracts can't be constructed
     new Backend();
+  });
+});
+
+describe('BackendRegistry', () => {
+  it('keys backends by any string name and selects asynchronously', () => {
+    expectTypeOf<Backend['name']>().toEqualTypeOf<string>();
+    expectTypeOf<BackendName>().toExtend<Backend['name']>();
+    const registry = new BackendRegistry({ env: { CUDA_TS_BACKEND: 'metal' } });
+    expectTypeOf(registry.select()).toEqualTypeOf<Promise<Backend>>();
+    expectTypeOf(registry.availability('metal')).toEqualTypeOf<Promise<Availability>>();
+    expectTypeOf(process.env).toExtend<EnvironmentSource>();
+    // @ts-expect-error a priority is required
+    registry.register(backend, {});
+    // @ts-expect-error environment values are strings
+    new BackendRegistry({ env: { CUDA_TS_BACKEND: 1 } });
   });
 });
