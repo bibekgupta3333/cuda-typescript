@@ -2,102 +2,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import type { Manifest, PackedPackage } from '../src/manifest.ts';
 import { PackagingSuite } from '../src/packaging-suite.ts';
-import type {
-  InstalledProject,
-  Output,
-  PackagingToolchain,
-  WorkspacePackage,
-} from '../src/packaging-suite.ts';
-
-const CORE: Manifest = {
-  name: '@x/core',
-  version: '1.0.0',
-  exports: {
-    '.': {
-      '@cuda-typescript/source': './src/index.ts',
-      types: './dist/index.d.ts',
-      default: './dist/index.js',
-    },
-  },
-};
-const UMBRELLA: Manifest = {
-  name: 'umbrella',
-  version: '1.0.0',
-  exports: { '.': './dist/index.js' },
-  dependencies: { '@x/core': '1.0.0' },
-};
-
-/** A toolchain whose every step passes unless a test overrides it. */
-class FakeToolchain implements PackagingToolchain {
-  public packages: readonly WorkspacePackage[] = [
-    { dir: '/repo/packages/core', manifest: CORE },
-    { dir: '/repo/packages/umbrella', manifest: UMBRELLA },
-  ];
-  /** Manifests "inside" the tarballs, by name (default: the source manifest). */
-  public readonly packedManifests = new Map<string, Manifest>();
-  public readonly publintProblems = new Map<string, readonly string[]>();
-  public readonly attwProblems = new Map<string, readonly string[]>();
-  public readonly installErrors = new Map<string, Error>();
-  public readonly lockEntries = new Map<string, Record<string, { resolved?: string }>>();
-  public readonly missingFiles = new Set<string>();
-  public readonly importErrors = new Map<string, Error>();
-  public readonly installed: string[] = [];
-  public readonly imported: string[] = [];
-
-  public publishedPackages(): readonly WorkspacePackage[] {
-    return this.packages;
-  }
-
-  public pack(pkg: WorkspacePackage): PackedPackage {
-    return {
-      name: pkg.manifest.name,
-      version: pkg.manifest.version,
-      tarball: `/tmp/${pkg.manifest.name}.tgz`,
-    };
-  }
-
-  public publint(
-    pkg: PackedPackage,
-  ): Promise<{ readonly problems: readonly string[]; readonly manifest: Manifest }> {
-    const source = this.packages.find((candidate) => candidate.manifest.name === pkg.name);
-    const manifest = this.packedManifests.get(pkg.name) ?? source?.manifest ?? CORE;
-    return Promise.resolve({ problems: this.publintProblems.get(pkg.name) ?? [], manifest });
-  }
-
-  public attw(pkg: PackedPackage): readonly string[] {
-    return this.attwProblems.get(pkg.name) ?? [];
-  }
-
-  public install(manifest: Manifest): InstalledProject {
-    const error = this.installErrors.get(manifest.name);
-    if (error !== undefined) throw error;
-    this.installed.push(manifest.name);
-    return {
-      dir: `/consumers/${manifest.name}`,
-      lock: { packages: this.lockEntries.get(manifest.name) ?? {} },
-    };
-  }
-
-  public fileExists(path: string): boolean {
-    return !this.missingFiles.has(path);
-  }
-
-  public importEntry(_projectDir: string, specifier: string): void {
-    const error = this.importErrors.get(specifier);
-    if (error !== undefined) throw error;
-    this.imported.push(specifier);
-  }
-}
-
-class RecordingOutput implements Output {
-  public readonly logs: string[] = [];
-
-  public log(message: string): void {
-    this.logs.push(message);
-  }
-}
+import { FakeToolchain, RecordingOutput, UMBRELLA } from './support/fake-toolchain.ts';
 
 const run = async (
   toolchain: FakeToolchain,
@@ -182,5 +88,14 @@ describe('PackagingSuite', () => {
     expect((await run(toolchain)).failures).toEqual([
       `umbrella: import("umbrella") failed: Cannot find package '@x/metal'`,
     ]);
+  });
+
+  it('reports only the failures of the current run when run again', async () => {
+    const toolchain = new FakeToolchain();
+    toolchain.importErrors.set('umbrella', new Error('boom'));
+    const suite = new PackagingSuite(toolchain, new RecordingOutput());
+    expect(await suite.run()).toHaveLength(1);
+    toolchain.importErrors.clear();
+    expect(await suite.run()).toEqual([]);
   });
 });

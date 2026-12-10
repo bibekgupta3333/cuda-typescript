@@ -10,19 +10,21 @@ pnpm test:packaging    # from the repository root: builds, then runs src/main.ts
 ```
 
 Output is one progress line per step, then one `FAIL <package>: <reason>` line
-per problem. Exit code `0` when every check passes, `1` otherwise. Set
+per problem. Exit codes: `0` every check passes, `1` a check failed, `2` a step
+could not run at all (for example, `pnpm pack` failed). Set
 `CUDA_TS_KEEP_PACKAGING_DIR=1` to keep the scratch directory (tarballs and
 consumer projects) for debugging.
 
 ## Layout
 
-| File                     | Role                                                                                                          |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `src/manifest.ts`        | Pure: export targets, entry specifiers, `workspace:` rewrite check, lockfile check, consumer `package.json`   |
-| `src/packaging-suite.ts` | `PackagingSuite`: runs every check through an injected `PackagingToolchain` and collects failures             |
-| `src/node-toolchain.ts`  | `NodeToolchain`: the real toolchain (pnpm pack, publint, attw, npm install, a Node import per entry point)    |
-| `src/command-runner.ts`  | `CommandRunner`: synchronous child processes; pnpm/npm through a shell on Windows (`.cmd` shims)              |
-| `src/main.ts`            | Entry point: scratch directory, run, print, exit code (no `import.meta.main` guard, missing before Node 24.2) |
+| File                         | Role                                                                                                            |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `src/manifest.ts`            | Pure: export targets, entry specifiers, `workspace:` rewrite check, lockfile check, consumer `package.json`     |
+| `src/packaging-suite.ts`     | `PackagingSuite`: runs every check through an injected `PackagingToolchain` and collects failures               |
+| `src/node-toolchain.ts`      | `NodeToolchain`: the real toolchain (pnpm pack, publint, attw, npm install, a Node import per entry point)      |
+| `src/command-runner.ts`      | `CommandRunner`: synchronous child processes; pnpm/npm through a shell on Windows (`.cmd` shims)                |
+| `src/run-packaging-tests.ts` | `runPackagingTests`: scratch directory (kept with `CUDA_TS_KEEP_PACKAGING_DIR`), run, print failures, exit code |
+| `src/main.ts`                | Entry point: always runs `runPackagingTests` (no `import.meta.main` guard, which is missing before Node 24.2)   |
 
 publint and `@arethetypeswrong/cli` are pinned dev dependencies of this
 package; `attw` runs with `pnpm exec` from here.

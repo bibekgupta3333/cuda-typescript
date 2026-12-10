@@ -28,7 +28,10 @@ export const SOURCE_CONDITION = '@cuda-typescript/source';
 const DEPENDENCY_FIELDS = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const;
 const NODE_MODULES = 'node_modules/';
 
-/** Every file target in an `exports` value, except the dev-only source condition. */
+/**
+ * Every file target in an `exports` value, except the dev-only source condition.
+ * Remove that exemption once WBS 10.17 strips the condition from published manifests.
+ */
 export const exportTargets = (exports: unknown): readonly string[] => {
   if (typeof exports === 'string') return [exports];
   if (exports === null || typeof exports !== 'object') return [];

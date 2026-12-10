@@ -60,6 +60,7 @@ export class PackagingSuite {
 
   /** Runs every check; resolves to the failures (empty when everything passed). */
   public async run(): Promise<readonly string[]> {
+    this.#failures.length = 0; // a second run reports only its own failures
     const packages = this.#toolchain.publishedPackages();
     if (packages.length === 0) return ['no published packages found under packages/'];
     const packed = packages.map((pkg) => {
