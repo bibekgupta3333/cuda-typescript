@@ -1,4 +1,4 @@
-# 0009. CUDA asynchronous execution, completion and failure model
+# 0009. Asynchronous execution, completion and failure model (both backends)
 
 - Status: Proposed (pending spike S1)
 - Date: 2026-12-09
@@ -59,55 +59,100 @@ Sources:
 **Async policy (both backends; restates ADR 0008):**
 
 - Anything that waits on the GPU returns a Promise. Waits accept an
-  `AbortSignal` and a timeout (WBS 2.9).
-- The event loop never blocks.
+  `AbortSignal` and a `timeoutMs` (WBS 2.9).
+  - Abort rejects with a `DOMException` named `AbortError`.
+  - A user timeout rejects with `TimeoutError`.
+  - In both cases the GPU work keeps running, and its resources stay valid until it
+    completes.
+- The event loop never blocks. On any thread that runs user JS (the main thread
+  or a user's `worker_thread`), no synchronous call may wait on the GPU.
+- Host-side copies between native memory and JS memory are bounded: buffers up
+  to 1 MiB are copied in one step, and larger ones in 1 MiB chunks with a yield
+  to the event loop between chunks. This keeps each chunk well under the 10 ms
+  drift budget (WBS 10.8).
 - Enqueue-only operations stay synchronous.
 - JS callbacks run on the JS thread and must not throw.
-- Native-side callbacks (CUDA host functions, Metal completion handlers) only
-  post a non-blocking notification and return at once.
+- Native-side callbacks (CUDA host functions, Metal completion handlers) must
+  only post a non-blocking notification and return at once. For CUDA option A
+  this depends on koffi's behavior and is verified by S1 question 1; if it does
+  not hold, option B applies.
+- **Release is deferred and never blocks.** `dispose()` stays synchronous and
+  never throws. A resource that in-flight work may still use is queued and
+  released natively only after the event recorded after its last use completes.
+  On a lost device, it is released (or knowingly leaked) during `reset()` or
+  teardown, never by blocking.
 
 **CUDA mechanism:**
 
 - **Enqueue from the calling thread.** Make the device's primary context current
   at every public entry point; it's cheap, and it makes `worker_threads` work
-  (WBS 3.10). Launches, event records and copies to and from **pinned** staging
-  memory never block. No synchronous CUDA call that can wait on the GPU runs on
-  a JS thread.
+  (WBS 3.10). Kernel launches, event records and copies to and from **pinned**
+  staging memory are expected not to block. S1 question 6 checks whether launches
+  block when the launch queue is full.
 - **Copies** go through pinned staging buffers (`cuMemHostAlloc`, WBS 3.8). The
-  JS `ArrayBuffer` is filled from staging, or copied into it, on the JS thread
-  after completion.
-- **Completion:** record a `CUevent` after the work. Two candidates, chosen by S1:
+  host-side copy between staging and the JS `ArrayBuffer` follows the chunking
+  rule above.
+- **Completion:** record a `CUevent` after the work, created with
+  `CU_EVENT_DISABLE_TIMING`. Two candidates, chosen by S1:
   - **A (preferred):** enqueue a `cuLaunchHostFunc` whose callback is a single
     process-wide koffi registered callback. It carries a wait id and only queues
-    a notification. A timer-driven `cuEventQuery` poll runs on the JS thread
-    while any wait is pending. The poll is the error path, because a context
-    error stops host functions from running.
-  - **B (fallback):** a dedicated `worker_thread` per device. It loads koffi,
-    makes the context current once, waits with `cuEventSynchronize`, and posts
-    results back by message.
+    a notification. A `cuEventQuery` poll runs on the JS thread every 2 ms while
+    any wait is pending. The poll is the error path, because a context error stops
+    host functions from running.
+  - **B (fallback):** a dedicated `worker_thread` per device. It is internal and
+    never runs user JS. It loads koffi and makes the context current once.
+    - It waits for events created with `CU_EVENT_BLOCKING_SYNC`, so it sleeps
+      instead of spinning a CPU core.
+    - It serves each stream's waits in order, so a slow stream never delays
+      another stream's completion.
+    - It posts results back by message.
   - Rejected: `cuStreamAddCallback`. It does receive the status, but NVIDIA has
     slated it for deprecation and removal.
 - **Errors:** check the status of the recorded event (`cuEventQuery`), not of
   the stream, because later work on the stream makes stream status
-  meaningless. A context error moves the device to the lost state: every pending
-  wait rejects with `DeviceLostError`, new work is refused, and recovery is
-  `device.reset()` through `cuDevicePrimaryCtxReset` (WBS 2.10, 3.9).
+  meaningless. A context error moves the device to the lost state:
+  - every pending wait rejects with `DeviceLostError`;
+  - new work is refused;
+  - recovery is `device.reset()`, which calls `cuDevicePrimaryCtxReset`
+    (WBS 2.10, 3.9).
+- **Release:** device memory is freed with `cuMemFreeAsync` on the stream that
+  last used it, or with `cuMemFree` after that stream's last recorded event has
+  completed. Modules and streams are destroyed only after their last recorded
+  event (WBS 3.11).
 - **Compile:** NVRTC needs no context, so `nvrtcCompileProgram` runs through
-  koffi async. NVRTC emits CUBIN for the device's architecture, so
-  `cuModuleLoadData` does no PTX JIT and stays short (WBS 3.3).
+  koffi async.
+  - If the device's `sm_XX` is in `nvrtcGetSupportedArchs`, NVRTC emits CUBIN,
+    so `cuModuleLoadData` does no PTX JIT and stays short.
+  - If the device is newer than this NVRTC supports, NVRTC emits PTX for the
+    newest supported architecture, and the driver JIT-compiles it at load. The
+    load runs on option B's worker, or fails with a clear `CompileError` if no
+    off-thread path exists (WBS 3.3).
+
+**Metal mechanism (summary; WBS 4.2 and 4.5):**
+
+- Completion handlers are registered before `commit`. They call a threadsafe
+  function in non-blocking mode, which is ref'd only while waits are pending.
+- The JS side applies back-pressure so `commandBuffer` never blocks.
+- `MTLCommandBufferError` codes map to `MetalError` with the code. The codes
+  that mean the device or the work was lost (`accessRevoked`, `pageFault` and the
+  system's own `timeout`) map to `DeviceLostError`; they never map to the user-facing `TimeoutError`.
+- `device.reset()` on Metal releases the lost device's command queue and
+  pipeline caches, then re-acquires the `MTLDevice`.
 
 ## Spike S1 must show
 
 1. Whether koffi's foreign-thread callback blocks the CUDA host-function
    thread, and for how long under a busy event loop. If it blocks, measure GPU
    idle time caused by the stall.
+   - A busy event loop means a synchronous JS task occupying the main thread for
+     50 ms out of every 60 ms.
 2. Option A, normal path: latency from GPU completion to Promise settlement
    (p50 and p99).
 3. Option A, error path: with an illegal-address kernel, the host function is
    not called, the `cuEventQuery` poll detects the error, and every pending wait
-   rejects.
+   rejects with `DeviceLostError`.
 4. Deadlock checks while host functions are pending:
-   - `dispose()` paths: `cuMemFree`, `cuModuleUnload`, `cuStreamDestroy`;
+   - `dispose()` with deferred release;
    - process exit with work in flight;
    - whether pending callbacks keep Node's event loop alive.
 5. Pageable vs. pinned async copies: does a pageable `cuMemcpyDtoHAsync` block
@@ -115,21 +160,30 @@ Sources:
 6. Behavior of `cuLaunchKernel`, `cuMemcpyHtoDAsync` and `cuStreamSynchronize`
    on a thread with no current context, and whether `cuLaunchKernel` blocks when
    the launch queue is full.
-7. Option B: the same latency and error-path measurements, for comparison.
+7. Option B: the same latency and error-path measurements, its CPU use while
+   waiting, and its completion order across two streams.
 8. All of the above on Linux, and on Windows if the S0 host allows.
 
 **Decision rule:**
 
-- **Accept A** if completion latency p99 is under 1 ms, the error path rejects
-  every wait within one poll interval, and no deadlock or GPU stall over 1 ms
-  appears under a busy event loop.
-- **Otherwise accept B.**
+- **Accept A** if all of these hold:
+  - completion latency p99 under 1 ms;
+  - every pending wait rejects within 2 ms of a context error (one poll interval);
+  - no deadlock, and no GPU stall over 1 ms, under the busy event loop defined in
+    question 1.
+- **Otherwise accept B,** if all of these hold:
+  - completion latency p99 under 2 ms;
+  - every pending wait rejects within 2 ms of a context error;
+  - no deadlock;
+  - waiting CPU use under 5% of one core;
+  - completions are not delayed across streams.
 - If both fail, revise this ADR before WBS 3.5 starts.
 
 ## Consequences
 
-- WBS 3.8 (pinned staging) becomes a prerequisite of 3.5. WBS 2.9, 2.10, 3.9 and
-  3.10 implement the timeout, device-failure and context-entry rules.
+- WBS 3.8 (pinned staging) becomes a prerequisite of 3.5. WBS 2.9, 2.10, 2.11,
+  3.9, 3.10 and 3.11 implement the timeout, device-failure, release and
+  context-entry rules.
 - When this ADR is accepted:
   - ADR 0008's status becomes "Superseded by 0009";
   - ADR 0003's status becomes "Partially superseded by 0009 (blocking-call mechanism)".
