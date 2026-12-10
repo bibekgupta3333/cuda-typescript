@@ -44,7 +44,7 @@ pnpm changeset                                  # record a package change
 | `packages/cuda`            | `CudaBackend` implementing core                                                                   |
 | `packages/metal`           | `MetalBackend` + Objective-C++ N-API addon in `native/`                                           |
 | `packages/cuda-typescript` | Umbrella: re-exports core, registers available backends                                           |
-| `packages/test-kit`        | Planned (WBS 1.12), private: shared backend suite, fakes for fault injection, hardware gating     |
+| `packages/test-kit`        | Private, test-only: shared backend suite, fakes for fault injection, hardware gating (scaffold)   |
 
 Workspace packages resolve each other from `src/` through the
 `@cuda-typescript/source` export condition (tests need no build).

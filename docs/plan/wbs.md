@@ -140,7 +140,7 @@ and the fakes are built on top of it.
 | 1.9  | Hardware-gated test helpers                                                             | -                                                 | Needs backend `isAvailable()`                                                            | S    | -   | core  | moved → 2.8 |
 | 1.10 | Resolve open questions Q2 to Q4 (license, npm scope, name)                              | ADRs                                              | One ADR per decision, linked from the ADR index                                          | S    | -   | maint | todo        |
 | 1.11 | Docs link check in CI (relative links resolve)                                          | `scripts/check-links`                             | Broken link fails `pnpm check`; the script has a unit test                               | S    | -   | maint | todo        |
-| 1.12 | `packages/test-kit` scaffold (private): package, tsconfig, Vitest project, README       | `packages/test-kit`                               | `pnpm check` green with it included; listed in `AGENTS.md` and the architecture overview | S    | -   | core  | todo        |
+| 1.12 | `packages/test-kit` scaffold (private): package, tsconfig, Vitest project, README       | `packages/test-kit`                               | `pnpm check` green with it included; listed in `AGENTS.md` and the architecture overview | S    | -   | core  | done        |
 
 ## M0.5 De-risking spikes
 
