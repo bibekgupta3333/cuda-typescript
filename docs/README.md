@@ -18,6 +18,7 @@ Every document in the project is listed here. If you add a document, link it her
 - [NVIDIA cuda-python analysis](research/cuda-python.md): the reference design
 - [Apple Metal and MPS](research/apple-metal-mps.md): concept mapping and feasibility probes
 - [Metal on GitHub-hosted macOS runners](research/github-macos-metal.md): paravirtual device, compute works, capability gaps (WBS 10.16)
+- [Spike S2: Metal completion to Promise](research/spike-metal-completion.md): completion latency, back-pressure, errors, lifetimes, exit and teardown (2026-12-10)
 - [Reference repositories](research/reference-repos.md): patterns borrowed from industry monorepos
 
 ## Guides
