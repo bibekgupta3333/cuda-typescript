@@ -13,6 +13,7 @@
   },
   "scripts": {
     "start": "node src/start.ts",
+    "probe:write-launch-race": "node probes/write-launch-race.ts",
     "test": "vitest run"
   },
   "dependencies": {

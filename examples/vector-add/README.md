@@ -47,6 +47,17 @@ backend; see the
 [walking-skeleton lessons](../../docs/architecture/backend-contract.md#walking-skeleton-lessons-wbs-w3)
 for why.
 
+## Write/launch probe
+
+[`probes/write-launch-race.ts`](probes/write-launch-race.ts) shows what step 3
+guards against: it launches while a write is still in progress and prints how
+much of the write the kernel saw. The result depends on timing, so it is a
+probe, not a test:
+
+```sh
+pnpm --filter @cuda-typescript/example-vector-add probe:write-launch-race 5 256   # runs, MiB
+```
+
 ## Smoke test
 
 `pnpm vitest run --project @cuda-typescript/example-vector-add`. Following the
