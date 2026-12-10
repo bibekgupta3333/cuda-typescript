@@ -135,8 +135,11 @@ export const DRIVER_DECLARATIONS = Object.freeze({
 /** A {@link CudaDriverApi} method name. */
 export type DriverFunctionName = keyof typeof DRIVER_DECLARATIONS;
 
-/** The exported symbol a declaration binds, for example `cuMemAlloc_v2`. */
-export const symbolOf = (declaration: DriverDeclaration): string => {
+/**
+ * The exported symbol a declaration binds, for example `cuMemAlloc_v2`. Works for
+ * any koffi prototype string (Driver API and NVRTC tables).
+ */
+export const symbolOf = (declaration: { readonly signature: string }): string => {
   const match = /^\s*[\w ]+?\s+\**\s*(\w+)\s*\(/.exec(declaration.signature);
   if (match?.[1] === undefined) throw new SyntaxError(`Bad signature: ${declaration.signature}`);
   return match[1];

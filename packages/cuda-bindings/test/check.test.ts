@@ -2,15 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { check, CU_RESULT, CudaError, type CUresultName } from '../src/index.js';
 import { FakeCudaDriver } from './fake-cuda-driver.js';
-
-const catchError = (action: () => void): unknown => {
-  try {
-    action();
-  } catch (error) {
-    return error;
-  }
-  return undefined;
-};
+import { catchError } from './catch-error.js';
 
 describe('check', () => {
   it('returns on CUDA_SUCCESS', () => {

@@ -2,7 +2,7 @@
 
 Low-level, close-to-C bindings for the CUDA Driver API and NVRTC, and runtime discovery of the NVIDIA libraries (the equivalent of `cuda.pathfinder` + `cuda.bindings`).
 
-Status: pathfinder (WBS 3.1), result-code tables (WBS 3.4) and the Driver API binding interface (WBS 3.2a) done; hardware verification of the Driver API (WBS 3.2b) is pending. See [the WBS](../../docs/plan/wbs.md) for the plan and [the docs index](../../docs/README.md).
+Status: pathfinder (WBS 3.1), result-code tables (WBS 3.4) and the Driver API binding interface (WBS 3.2a) done; hardware verification of the Driver API (WBS 3.2b) is pending. The NVRTC bindings (WBS 3.3) are in progress: the interface, compiler and architecture selection are unit-tested, and nothing has run against a real `libnvrtc` yet. Version and feature gating (WBS 3.7) is in progress: the pure functions are table-tested with faked driver versions, not yet run against a real driver. See [the WBS](../../docs/plan/wbs.md) for the plan and [the docs index](../../docs/README.md).
 
 ## Pathfinder (WBS 3.1)
 
@@ -132,3 +132,112 @@ check(cu.cuDriverGetVersion(version), 'cuDriverGetVersion');
   koffi parses every signature. Nothing here has run against a real driver yet (WBS 3.2b).
 - koffi is pinned at 3.5.0. pnpm skips its install script (`allowBuilds: koffi: false` in
   `pnpm-workspace.yaml`), because the prebuilt binaries come from its optional dependencies.
+
+## NVRTC bindings (WBS 3.3, in progress)
+
+```ts
+import { loadNvrtc, NvrtcCompiler } from '@cuda-typescript/cuda-bindings';
+
+const compiler = new NvrtcCompiler(loadNvrtc().handle); // throws LibraryNotFoundError without NVRTC
+const { target, image, log } = await compiler.compile(source, {
+  capability: { major: 8, minor: 6 }, // from cuDeviceGetAttribute
+  offThreadJit: false, // true only if PTX can be loaded off the JS thread (ADR 0009 option B)
+  options: ['-std=c++17'],
+});
+```
+
+- `NvrtcApi` is the subset the backend needs, 1:1 with `nvrtc.h`: version, supported
+  architectures, create/destroy program, compile, PTX, CUBIN and the program log.
+  `NVRTC_DECLARATIONS` is its koffi table and `checkNvrtc(result, api)` its single status
+  check (throws `NvrtcError` with the code unchanged).
+- `nvrtcCompileProgram` is the only `async` declaration: `bindNvrtc` calls it through koffi's
+  async call, so the compile runs on a libuv worker thread and the method returns a
+  `Promise<nvrtcResult>`. NVRTC needs no CUDA context, so no context juggling is needed
+  ([ADR 0009](../../docs/adr/0009-cuda-completion-via-host-callbacks.md), "Compile").
+- `src/nvrtc/nvrtc.native.ts` (`loadNvrtc`) is the only code that loads `libnvrtc`, found
+  through the pathfinder. It is excluded from the PR coverage gate (WBS 10.15).
+
+### Architecture selection
+
+`selectCompileTarget(capability, supportedArchs)` is pure. Architectures use the
+`nvrtcGetSupportedArchs` encoding, `major * 10 + minor`.
+
+| Case                                                         | Result                                                                                                 |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| The device's `sm_XX` is supported                            | CUBIN, `-arch=sm_XX`; `cuModuleLoadData` does no JIT                                                   |
+| Not supported, but an older architecture is                  | PTX for the newest supported one at or below the device, `-arch=compute_YY`, `needsOffThreadJit: true` |
+| Every supported architecture is newer (or the list is empty) | `CompileError` naming `sm_XX` and listing what NVRTC supports                                          |
+
+PTX for `compute_YY` runs only on devices of capability YY or newer, so the fallback picks
+the newest architecture **at or below** the device's, not the newest overall.
+`NvrtcCompiler.compile` with `offThreadJit: false` turns the PTX case into a `CompileError`
+naming the device's architecture, before creating a program: under ADR 0009 option A there
+is no thread on which to run the JIT, so a GPU newer than the installed NVRTC needs a
+newer NVRTC.
+
+### Error mapping
+
+| Failure                                                                                                                                           | Error                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nvrtcCompileProgram` returns `NVRTC_ERROR_COMPILATION` or `NVRTC_ERROR_INVALID_OPTION`                                                           | core `CompileError`: `log` = the program log, `code` = the unchanged `nvrtcResult`, `api` = `nvrtcCompileProgram`, `cause` = the `NvrtcError`; the message ends with the log |
+| The log can't be read after such a failure                                                                                                        | the same `CompileError` with `log: ''`; the message names the log-read failure                                                                                               |
+| `nvrtcCompileProgram` returns any other code (`OUT_OF_MEMORY`, `INVALID_INPUT`, `INVALID_PROGRAM`, `BUILTIN_OPERATION_FAILURE`, `CANCELLED`, ...) | `NvrtcError` from `checkNvrtc`, with `log` set (and appended to the message) when the log was readable and non-empty                                                         |
+| Any other NVRTC call fails                                                                                                                        | `NvrtcError` from `checkNvrtc`                                                                                                                                               |
+| No usable architecture, or PTX without an off-thread JIT                                                                                          | `CompileError` naming the architecture (no native code)                                                                                                                      |
+| `options` contain `-arch` / `--gpu-architecture`                                                                                                  | `RangeError`: the target comes from the capability                                                                                                                           |
+| `nvrtcDestroyProgram` fails                                                                                                                       | `process.emitWarning` with the `NvrtcError`; the program leaks rather than hiding the result or the original error                                                           |
+
+Only the two codes caused by the user's source or options become `CompileError`; the
+others are NVRTC or system failures and keep their own type, so callers can tell "fix your
+kernel" from "NVRTC failed". The program is destroyed on every path once created.
+
+Tests: the declaration table matches the interface (`test/fake-nvrtc.ts`, the no-GPU fake
+used for fault injection), koffi parses every signature, the async binding wraps koffi's
+callback, table and property tests cover `selectCompileTarget`, and every error path above
+is fault-injected. Not yet verified on an NVIDIA host (WBS 3.3): a real compile and log,
+options reaching NVRTC, koffi marshalling `const char **`, the event loop staying responsive
+during a long compile, and concurrent compiles on the libuv pool.
+
+## Version and feature gating (WBS 3.7, in progress)
+
+```ts
+import {
+  readDriverVersion,
+  requireDriverFeature,
+  requireLoadableImage,
+} from '@cuda-typescript/cuda-bindings';
+
+const driver = readDriverVersion(cu); // { major: 12, minor: 8 }; throws UnsupportedDriverError below 12.0
+requireDriverFeature(driver, 'memoryPools'); // cuMemAllocAsync / cuMemFreeAsync need CUDA 11.2
+requireLoadableImage(driver, compiler.version(), target.kind); // before compiling
+```
+
+- `decodeCudaVersion` decodes `cuDriverGetVersion` / `CUDA_VERSION` integers,
+  `major * 1000 + minor * 10` (12080 → 12.8, 13000 → 13.0); `encodeCudaVersion`,
+  `formatCudaVersion`, `compareCudaVersions` and `isCudaVersionAtLeast` go with it. All pure.
+- `MINIMUM_DRIVER_VERSION` is CUDA 12.0. This is project policy, not an ABI limit: we
+  support and test the CUDA 12 and 13 series, as cuda-python does. Newer drivers (14.x and
+  up) are accepted, because the Driver API is backward compatible.
+- `checkDriverVersion(encoded)` / `readDriverVersion(driver)` throw `UnsupportedDriverError`
+  (a `BackendUnavailableError`, `api: 'cuDriverGetVersion'`) when the driver is older,
+  naming the driver's CUDA version, the raw integer and the minimum. A reported 0 is
+  handled defensively as "no usable driver" (the Runtime API documents 0 as "no driver
+  installed"; unverified for the Driver API). `readDriverVersion` calls `cuInit(0)` first,
+  as the Driver API docs require; a failing `cuInit` or `cuDriverGetVersion` throws
+  `CudaError` from `check()`.
+- `DRIVER_FEATURES` lists the version each feature the backend uses needs:
+  `memoryPools` (`cuMemAllocAsync`, `cuMemFreeAsync`) 11.2, `hostFunctions`
+  (`cuLaunchHostFunc`) 10.0, `primaryContextV2` (`cuDevicePrimaryCtxRelease_v2`,
+  `cuDevicePrimaryCtxReset_v2`) 11.0. All are below the 12.0 minimum (a test keeps it that
+  way, since the loader binds every symbol up front). The version is necessary, not
+  sufficient: memory pools also need `CU_DEVICE_ATTRIBUTE_MEMORY_POOLS_SUPPORTED`.
+- CUDA 12.x and 13.x images: `minimumDriverForImage(nvrtc, kind)` and
+  `requireLoadableImage(driver, nvrtc, kind)`.
+
+| Image from NVRTC X.Y | Oldest driver | Why                                                                                         |
+| -------------------- | ------------- | ------------------------------------------------------------------------------------------- |
+| CUBIN                | X.0           | CUDA minor version compatibility within a major (13.x CUBIN needs a 13.x driver)            |
+| PTX                  | X.Y           | The driver JIT must know the PTX ISA; older fails with `CUDA_ERROR_UNSUPPORTED_PTX_VERSION` |
+
+Not yet verified on an NVIDIA host: `readDriverVersion` against real 12.x and 13.x drivers,
+and the image rules above on real driver/NVRTC pairs.

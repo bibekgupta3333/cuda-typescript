@@ -135,11 +135,13 @@ Sources:
   - If the device's `sm_XX` is in `nvrtcGetSupportedArchs`, NVRTC emits CUBIN,
     so `cuModuleLoadData` does no PTX JIT and stays short.
   - If the device is newer than this NVRTC supports, NVRTC emits PTX for the
-    newest supported architecture, and the driver JIT-compiles it at load. The
-    load runs on option B's worker, or fails with a clear `CompileError` if no
-    off-thread path exists (WBS 3.3). Under option A, a GPU newer than the
-    installed NVRTC therefore needs a newer NVRTC; the getting-started guide
-    (WBS 5.5) states this.
+    newest supported architecture at or below the device's (PTX never runs on an
+    older device), and the driver JIT-compiles it at load. If every supported
+    architecture is newer than the device, compiling fails with a `CompileError`
+    naming the device's architecture. The PTX load runs on option B's worker,
+    or fails with a clear `CompileError` if no off-thread path exists (WBS 3.3).
+    Under option A, a GPU newer than the installed NVRTC therefore needs a newer
+    NVRTC; the getting-started guide (WBS 5.5) states this.
 
 **Metal mechanism (WBS 4.2 and 4.5; verified by spike S2, see
 [the S2 note](../research/spike-metal-completion.md)):**
