@@ -175,6 +175,20 @@ the same discovery code users run.
 
 To force a backend locally, set `CUDA_TS_BACKEND=cuda|metal`.
 
+Until those helpers land (WBS 2.8), hardware tests gate inline: they await
+`new MetalBackend().isAvailable()` at module level, put the reason in the
+`describe.runIf` title, and, under `test:hw:*`, fail instead of skipping (see
+`packages/metal/test/metal.hardware.test.ts`).
+
+### Example smoke tests (WBS 10.10)
+
+Every directory in `examples/` is a private workspace package and its own Vitest
+project. It exports `main()`, which runs the example and verifies its own output
+(throwing on a mismatch), and its smoke test calls `main()` and checks the result
+again against the test-kit CPU reference. GPU cases skip with the reason without
+the GPU; argument checks and the unavailable-backend path run everywhere. The
+first is [`examples/vector-add`](../../examples/vector-add/README.md) (W3).
+
 ## Numerical correctness
 
 GPU results are compared with CPU references from `@cuda-typescript/test-kit`
@@ -232,10 +246,10 @@ message.
 
 ## Hardware matrix
 
-| Backend | Verified on                                                    | CI                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Metal   | Apple M4 Pro, macOS 26.4, Node 26 (W2 hardware run 2026-12-09) | CI builds the addon on macOS runners and runs the Metal tests there. Every GitHub-hosted macOS runner (arm64 and Intel) exposes an `Apple Paravirtual device` that compiles MSL at runtime and runs compute correctly, but lacks `apple6`+/`metal3` and is not real hardware ([probe, 2026-12-09](../research/github-macos-metal.md)). Hardware sign-off needs a self-hosted Mac (WBS 9.3a) |
-| CUDA    | not yet (open question Q1)                                     | needs a self-hosted NVIDIA runner (WBS 9.3)                                                                                                                                                                                                                                                                                                                                                 |
+| Backend | Verified on                                                                   | CI                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Metal   | Apple M4 Pro, macOS 26.4, Node 26 (W2 hardware run 2026-12-09, W3 2026-12-10) | CI builds the addon on macOS runners and runs the Metal tests there. Every GitHub-hosted macOS runner (arm64 and Intel) exposes an `Apple Paravirtual device` that compiles MSL at runtime and runs compute correctly, but lacks `apple6`+/`metal3` and is not real hardware ([probe, 2026-12-09](../research/github-macos-metal.md)). Hardware sign-off needs a self-hosted Mac (WBS 9.3a) |
+| CUDA    | not yet (open question Q1)                                                    | needs a self-hosted NVIDIA runner (WBS 9.3)                                                                                                                                                                                                                                                                                                                                                 |
 
 Before marking a hardware task `done` in the WBS, record the GPU, OS, driver
 and Node version in the PR description.
