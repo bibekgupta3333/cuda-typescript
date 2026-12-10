@@ -5,7 +5,9 @@ import { NvrtcError } from '../errors/nvrtc-error.js';
 import { NVRTC_SUCCESS } from '../errors/nvrtc-result.js';
 import { checkNvrtc } from './check-nvrtc.js';
 import {
+  archOf,
   selectCompileTarget,
+  smName,
   type CompileTarget,
   type ComputeCapability,
 } from './compile-target.js';
@@ -146,7 +148,7 @@ export class NvrtcCompiler {
   #target(options: NvrtcCompileOptions): CompileTarget {
     const target = selectCompileTarget(options.capability, this.supportedArchs());
     if (target.kind === 'ptx' && !options.offThreadJit) {
-      const device = `sm_${String(options.capability.major)}${String(options.capability.minor)}`;
+      const device = smName(archOf(options.capability));
       throw new CompileError(
         `This NVRTC doesn't support ${device}. The fallback, PTX for ${target.archName}, needs a JIT at load that must run off the JS thread, and no off-thread path is available. Use an NVRTC (CUDA Toolkit) version that supports ${device}.`,
         { api: 'nvrtcGetSupportedArchs' },

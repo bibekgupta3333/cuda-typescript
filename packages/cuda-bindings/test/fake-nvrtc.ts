@@ -22,7 +22,8 @@ export class FakeNvrtc implements NvrtcApi {
   public readonly results: Partial<Record<keyof NvrtcApi, NvrtcResult>> = {};
   public versionMajor = 13;
   public versionMinor = 0;
-  public archs: readonly number[] = [75, 80, 86, 87, 89, 90, 100, 103, 110, 120, 121];
+  /** An illustrative `nvrtcGetSupportedArchs` list (not copied from a real library). */
+  public archs: readonly number[] = [75, 80, 86, 87, 89, 90, 100, 101, 103, 120, 121];
   public log = '';
   public ptx = '.version 9.0\n.target sm_90\n';
   public cubin = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
