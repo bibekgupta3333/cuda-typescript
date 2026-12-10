@@ -30,14 +30,15 @@ code, inline code or HTML comments. Not supported: setext headings
 
 ## Layout
 
-| File                         | Role                                                                  |
-| ---------------------------- | --------------------------------------------------------------------- |
-| `src/markdown.ts`            | Pure: mask code, extract links, extract heading anchors               |
-| `src/github-slugger.ts`      | Pure: GitHub heading slugs, with per-document duplicate numbering     |
-| `src/resolve.ts`             | Pure: turn a link into a repository path and anchor                   |
-| `src/link-checker.ts`        | `LinkChecker`: checks every document of an injected `DocumentSource`  |
-| `src/git-document-source.ts` | I/O: lists files with `git ls-files`, reads them from disk            |
-| `src/main.ts`                | Entry point: wires the git source, prints results, sets the exit code |
+| File                         | Role                                                                                                     |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `src/markdown.ts`            | Pure: mask code, extract links, extract heading anchors                                                  |
+| `src/github-slugger.ts`      | Pure: GitHub heading slugs, with per-document duplicate numbering                                        |
+| `src/resolve.ts`             | Pure: turn a link into a repository path and anchor                                                      |
+| `src/link-checker.ts`        | `LinkChecker`: checks every document of an injected `DocumentSource`                                     |
+| `src/git-document-source.ts` | I/O: lists files with `git ls-files`, reads them from disk                                               |
+| `src/run-link-check.ts`      | `runLinkCheck`: wires the git source, prints results, returns the exit code                              |
+| `src/main.ts`                | Entry point: always runs `runLinkCheck` (no `import.meta.main` guard, which is missing before Node 24.2) |
 
 Node runs `src/main.ts` directly by type stripping (no build), so relative
 imports use `.ts` extensions; see the

@@ -1,13 +1,14 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { GitDocumentSource } from '../src/git-document-source.ts';
-import { EXIT, runLinkCheck } from '../src/main.ts';
-import type { Output } from '../src/main.ts';
+import { EXIT, runLinkCheck } from '../src/run-link-check.ts';
+import type { Output } from '../src/run-link-check.ts';
 
 /** Collects what `runLinkCheck` prints. */
 class RecordingOutput implements Output {
@@ -22,6 +23,8 @@ class RecordingOutput implements Output {
     this.errors.push(message);
   }
 }
+
+const ENTRY_POINT = fileURLToPath(new URL('../src/main.ts', import.meta.url));
 
 let root: string;
 
@@ -103,5 +106,30 @@ describe('runLinkCheck', () => {
     expect(runLinkCheck(root, output)).toBe(EXIT.failed);
     expect(output.errors).toHaveLength(1);
     expect(output.errors[0]).toMatch(/^check-links: could not read the repository: /);
+  });
+});
+
+describe('main.ts entry point', () => {
+  /** Runs the real entry file in a child Node, as `pnpm check:links` does. */
+  const runEntryPoint = (): { status: number | null; stdout: string; stderr: string } => {
+    const result = spawnSync(process.execPath, [ENTRY_POINT], { cwd: root, encoding: 'utf8' });
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  };
+
+  it('runs the check when executed, not only when imported', () => {
+    write('README.md', '# Readme\n[docs](docs/a.md)');
+    write('docs/a.md', '# A');
+
+    const { status, stdout } = runEntryPoint();
+    expect(stdout).toContain('check-links: all relative links and anchors resolve');
+    expect(status).toBe(EXIT.ok);
+  });
+
+  it('exits non-zero on a broken link', () => {
+    write('README.md', '[docs](docs/missing.md)');
+
+    const { status, stderr } = runEntryPoint();
+    expect(stderr).toContain('README.md:1: docs/missing.md: docs/missing.md does not exist');
+    expect(status).toBe(EXIT.broken);
   });
 });
