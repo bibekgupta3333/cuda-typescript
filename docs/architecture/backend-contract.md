@@ -139,7 +139,8 @@ and picks one. The umbrella package (WBS 5.1) owns the default instance.
 - `select({ name? })` resolves the backend, in this order:
   1. `CUDA_TS_BACKEND` (trimmed; blank means unset), read on every call from an
      injected `EnvironmentSource` (default `process.env`). It wins over an
-     explicit name. An unregistered value rejects with `BackendUnavailableError`.
+     explicit name, and a failure message names an explicit name it ignored. An
+     unregistered value rejects with `BackendUnavailableError`.
   2. An explicit `name`. An unregistered name is an argument error (`RangeError`).
   3. Otherwise the highest-priority backend whose `isAvailable()` resolves
      `{ available: true }`.

@@ -310,6 +310,34 @@ describe(`BackendRegistry.select with ${BACKEND_ENV_VAR}`, () => {
     expect(backend.probes).toBe(0);
   });
 
+  it('names the explicit name it ignored when the forced backend fails', async () => {
+    const registry = registryOf(
+      [
+        [new ProbeBackend('preferred'), 2],
+        [unavailable('forced', 'no device'), 1],
+      ],
+      { [BACKEND_ENV_VAR]: 'forced' },
+    );
+    await expect(registry.select({ name: 'preferred' })).rejects.toMatchObject({
+      name: 'BackendUnavailableError',
+      message: `${BACKEND_ENV_VAR}=forced is unavailable: no device (the explicit name "preferred" was ignored)`,
+    });
+    await expect(registry.select({ name: 'forced' })).rejects.toMatchObject({
+      name: 'BackendUnavailableError',
+      message: `${BACKEND_ENV_VAR}=forced is unavailable: no device`,
+    });
+  });
+
+  it('names the explicit name it ignored when the override is unknown', async () => {
+    const registry = registryOf([[new ProbeBackend('metal'), 0]], {
+      [BACKEND_ENV_VAR]: 'vulkan',
+    });
+    await expect(registry.select({ name: 'metal' })).rejects.toMatchObject({
+      name: 'BackendUnavailableError',
+      message: `${BACKEND_ENV_VAR}=vulkan names an unknown backend: not registered (registered: metal) (the explicit name "metal" was ignored)`,
+    });
+  });
+
   it.each(['', '   '])('ignores a blank override %j', async (value) => {
     const backend = new ProbeBackend('fake');
     const registry = registryOf([[backend, 0]], { [BACKEND_ENV_VAR]: value });

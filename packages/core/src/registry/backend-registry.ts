@@ -112,15 +112,20 @@ export class BackendRegistry {
   public async select(options: BackendSelectOptions = {}): Promise<Backend> {
     const forced = backendOverride(this.#env);
     if (forced !== undefined) {
+      // Say so when the override silently replaced an explicit request.
+      const ignored =
+        options.name === undefined || options.name === forced
+          ? ''
+          : ` (the explicit name "${options.name}" was ignored)`;
       const entry = this.#entries.get(forced);
       if (entry === undefined) {
         const reason = `not registered (registered: ${this.#namesText()})`;
         throw new BackendUnavailableError(
-          `${BACKEND_ENV_VAR}=${forced} names an unknown backend: ${reason}`,
+          `${BACKEND_ENV_VAR}=${forced} names an unknown backend: ${reason}${ignored}`,
           { reasons: { [forced]: reason } },
         );
       }
-      return this.#selectOnly(entry.backend, `${BACKEND_ENV_VAR}=${forced}`);
+      return this.#selectOnly(entry.backend, `${BACKEND_ENV_VAR}=${forced}`, ignored);
     }
     if (options.name !== undefined) {
       const entry = this.#entries.get(options.name);
@@ -130,13 +135,16 @@ export class BackendRegistry {
     return this.#selectByPriority();
   }
 
-  async #selectOnly(backend: Backend, requested: string): Promise<Backend> {
+  async #selectOnly(backend: Backend, requested: string, note = ''): Promise<Backend> {
     const { availability, thrown } = await this.#probe(backend);
     if (availability.available) return backend;
-    throw new BackendUnavailableError(`${requested} is unavailable: ${availability.reason}`, {
-      reasons: { [backend.name]: availability.reason },
-      ...(thrown === undefined ? {} : { cause: thrown.error }),
-    });
+    throw new BackendUnavailableError(
+      `${requested} is unavailable: ${availability.reason}${note}`,
+      {
+        reasons: { [backend.name]: availability.reason },
+        ...(thrown === undefined ? {} : { cause: thrown.error }),
+      },
+    );
   }
 
   async #selectByPriority(): Promise<Backend> {
