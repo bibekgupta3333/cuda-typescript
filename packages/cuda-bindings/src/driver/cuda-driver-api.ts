@@ -26,8 +26,11 @@ import type {
  * - Calls on an explicit stream, event, module or function take their context from it.
  *   Every other call needs the right context current on the calling thread
  *   (`cuCtxSetCurrent`).
- * - Methods marked **blocking** wait on the GPU. Never call them on a thread that runs user
- *   JS; they are for a dedicated worker (ADR 0009 option B).
+ * - Methods marked **may block** can wait for GPU work or run long host work (PTX JIT).
+ *   On a thread that runs user JS, call one only when the wait is known to be bounded
+ *   (for example `cuMemFree` after every last-use event has completed, ADR 0009);
+ *   otherwise use a dedicated worker (ADR 0009 option B). `cuEventSynchronize` always
+ *   waits and is worker-only.
  */
 export interface CudaDriverApi {
   /** Initializes the driver. `flags` must be 0. */
@@ -50,16 +53,19 @@ export interface CudaDriverApi {
   cuDevicePrimaryCtxRetain(context: Out<CUcontext>, device: CUdevice): CUresult;
   /** Releases one retain of the primary context. */
   cuDevicePrimaryCtxRelease(device: CUdevice): CUresult;
-  /** Destroys the primary context's resources; used for `device.reset()` (WBS 3.9). */
+  /**
+   * **May block:** destroys the primary context's resources, waiting for its work; used
+   * for `device.reset()` (WBS 3.9).
+   */
   cuDevicePrimaryCtxReset(device: CUdevice): CUresult;
   /** Makes `context` current on the calling thread (`null` unsets it). */
   cuCtxSetCurrent(context: CUcontext | null): CUresult;
-  /** Writes the calling thread's current context (`null` if none). */
-  cuCtxGetCurrent(context: Out<CUcontext | null>): CUresult;
+  /** Writes the calling thread's current context (`null` if none; `Out` allows it). */
+  cuCtxGetCurrent(context: Out<CUcontext>): CUresult;
 
   /** Allocates `bytes` of device memory. Needs a current context. */
   cuMemAlloc(pointer: Out<CUdeviceptr>, bytes: number): CUresult;
-  /** Frees device memory. May synchronize the context (ADR 0009, S1 question 4). */
+  /** **May block:** frees device memory; may synchronize the context (ADR 0009, S1 question 4). */
   cuMemFree(pointer: CUdeviceptr): CUresult;
   /** Allocates device memory in stream order (memory pools). */
   cuMemAllocAsync(pointer: Out<CUdeviceptr>, bytes: number, stream: CUstream | null): CUresult;
@@ -67,7 +73,7 @@ export interface CudaDriverApi {
   cuMemFreeAsync(pointer: CUdeviceptr, stream: CUstream | null): CUresult;
   /** Allocates page-locked host memory (`CU_MEMHOSTALLOC_*` flags). Needs a current context. */
   cuMemHostAlloc(pointer: Out<HostPointer>, bytes: number, flags: number): CUresult;
-  /** Frees memory from `cuMemHostAlloc`. */
+  /** **May block:** frees memory from `cuMemHostAlloc`; may synchronize the context. */
   cuMemFreeHost(pointer: HostPointer): CUresult;
 
   /** Copies pinned host memory to the device in stream order. */
@@ -93,8 +99,8 @@ export interface CudaDriverApi {
   ): CUresult;
 
   /**
-   * Loads a module from a CUBIN, fatbin or NUL-terminated PTX image. Needs a current
-   * context. PTX is JIT-compiled here and can take long (ADR 0009, WBS 3.3).
+   * **May block:** loads a module from a CUBIN, fatbin or NUL-terminated PTX image. Needs a
+   * current context. PTX is JIT-compiled here and can take long (ADR 0009, WBS 3.3).
    */
   cuModuleLoadData(module: Out<CUmodule>, image: Uint8Array): CUresult;
   /** Unloads a module. */
@@ -140,7 +146,7 @@ export interface CudaDriverApi {
    * error of the failed work (ADR 0009 checks errors here). Doesn't block.
    */
   cuEventQuery(event: CUevent): CUresult;
-  /** **Blocking:** waits for the recorded work. Worker threads only (ADR 0009 option B). */
+  /** **May block (always waits):** waits for the recorded work. Worker threads only (ADR 0009 option B). */
   cuEventSynchronize(event: CUevent): CUresult;
 
   /**

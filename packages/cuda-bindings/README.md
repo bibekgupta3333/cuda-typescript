@@ -49,17 +49,29 @@ The order follows NVIDIA cuda-python at commit `c38bf5e`
   `nvJitLink_130_0.dll`, `nvJitLink_120_0.dll`.
 - `site-packages` directories come from the `sitePackages` option, then `$VIRTUAL_ENV`,
   `$CONDA_PREFIX` and the user site (`~/.local/lib/python3.*`, `%APPDATA%\Python\Python3*`),
-  newest Python first. Windows on Arm uses the `arm64` wheel and toolkit layouts only.
+  newest Python first. The user site is skipped when `$VIRTUAL_ENV` is set, as Python does
+  by default (`site.ENABLE_USER_SITE`). Wheel layouts are the outer loop: the CUDA 13 layout
+  is searched in every `site-packages` before the CUDA 12 layout. Windows on Arm uses the
+  `arm64` wheel and toolkit layouts only.
 - Supported targets are 64-bit Linux and Windows (`x64`, `arm64`). Elsewhere, including
   macOS, only an override is tried.
-- Relative and empty directories are skipped, so the result never depends on the working
-  directory. Windows environment names and paths are compared case-insensitively.
+- Relative and empty directories are skipped, so no explicit file candidate depends on the
+  working directory. The `system-loader` step hands a bare name to the OS loader, which uses
+  its own search order; on Windows that can include the application and current
+  directories. Windows environment names and paths are compared case-insensitively.
 
-Differences from cuda-python: no "already loaded" check and no CTK-root canary subprocess;
-`LD_LIBRARY_PATH` entries and the fixed system directories are listed explicitly, so the
-error shows where we looked even when the OS loader's own search is opaque. `dlopen` reads
-`LD_LIBRARY_PATH` once at process start, so setting `process.env.LD_LIBRARY_PATH` later
-only affects the explicit `LD_LIBRARY_PATH` candidates.
+Differences from cuda-python:
+
+- No "already loaded" check and no CTK-root canary subprocess.
+- `LD_LIBRARY_PATH` entries and the fixed system directories are listed explicitly, so the
+  error shows where we looked even when the OS loader's own search is opaque. `dlopen` reads
+  `LD_LIBRARY_PATH` once at process start, so setting `process.env.LD_LIBRARY_PATH` later
+  only affects the explicit `LD_LIBRARY_PATH` candidates.
+- A file that exists but fails to load is recorded and the search continues; cuda-python
+  raises at once. The final error still lists every loader message.
+- The opener is a plain `koffi.load`. cuda-python's opener also passes
+  `add_dll_directory` / `LOAD_LIBRARY_SEARCH_*` flags on Windows and preloads
+  `libnvrtc-builtins` next to `libnvrtc` on Linux; neither is ported yet (WBS 3.3).
 
 ## Result codes and errors (WBS 3.4)
 
@@ -73,8 +85,9 @@ only affects the explicit `LD_LIBRARY_PATH` candidates.
   fails unless the result equals the public `CUresult` / `nvrtcResult` enums in
   `driver.pyx` / `nvrtc.pyx`. WBS 8.1/8.2 replace this with generation from `cuda.h` and
   `nvrtc.h`.
+- `test/__snapshots__/result-tables.test.ts.snap` pins the full code-to-name list in CI. Regenerating with a different source fails that test until the snapshot is reviewed and updated (`pnpm vitest run -u`).
 - cuda-python carries no NVRTC descriptions, so NVRTC entries have an empty `description`.
-- `CudaError` and `NvrtcError` extend core's `GpuError`. `code` is the numeric result,
+- `CudaError` and `NvrtcError` extend core's `GpuError`, built from their table by `ResultCodeTable.errorArgs`. `code` is the numeric result,
   unchanged; `resultName` is the enumerator name (`undefined` for a code newer than the table,
   which the message calls "unrecognized"); `api` is the failing function; `cause` is kept.
   Mapping codes to other error types (`DeviceLostError`, `CompileError`) belongs to the backend.
@@ -86,7 +99,7 @@ import { check, DRIVER_FLAGS, loadCudaDriver, type Out } from '@cuda-typescript/
 
 const { handle: cu } = loadCudaDriver(); // throws LibraryNotFoundError without a driver
 check(cu.cuInit(0), 'cuInit');
-const version: Out<number> = [];
+const version: Out<number> = [null]; // koffi writes into index 0
 check(cu.cuDriverGetVersion(version), 'cuDriverGetVersion');
 ```
 
@@ -95,13 +108,18 @@ check(cu.cuDriverGetVersion(version), 'cuDriverGetVersion');
   `cuMemAllocAsync`/`cuMemFreeAsync` and pinned `cuMemHostAlloc`), async copies, modules,
   `cuLaunchKernel`, streams (`cuStreamWaitEvent`), events (record, query, synchronize) and
   `cuLaunchHostFunc`. Methods return the raw `CUresult`; output parameters are one-element
-  arrays (`Out<T>`).
+  arrays (`Out<T>`): pass `[null]`, because koffi writes only into an existing slot (`[]` stays
+  empty). Handles are `bigint` addresses at run time (koffi 3.5), branded by kind in the types,
+  and NULL is `null`.
 - `check(result, api)` is the only status check: it returns on `CUDA_SUCCESS` and otherwise
   throws `CudaError` with the code unchanged. Query calls branch on `CUDA_ERROR_NOT_READY`
   first.
 - `DRIVER_DECLARATIONS` is the koffi declaration table (method → C signature with the exported
-  symbol, such as `cuMemAlloc_v2`, plus a `blocking` flag). Only `cuEventSynchronize` is
-  blocking, and it must never run on a JS thread ([ADR 0009](../../docs/adr/0009-cuda-completion-via-host-callbacks.md)).
+  symbol, such as `cuMemAlloc_v2`, plus a `mayBlock` flag). `mayBlock` marks calls that can
+  wait for GPU work or run long host work: `cuEventSynchronize` (always waits; worker only),
+  `cuMemFree`, `cuMemFreeHost`, `cuModuleLoadData` (PTX JIT) and `cuDevicePrimaryCtxReset`. On a
+  JS thread they are allowed only when the wait is known to be bounded
+  ([ADR 0009](../../docs/adr/0009-cuda-completion-via-host-callbacks.md)).
   `DRIVER_TYPES` declares the handle and alias types; `DRIVER_FLAGS` holds the event, stream
   and host-allocation flags.
 - Async copies accept only `HostPointer` (memory from `cuMemHostAlloc`), so pageable JS memory

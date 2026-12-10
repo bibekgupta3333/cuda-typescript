@@ -41,7 +41,7 @@ describe('check', () => {
     for (const { code, name } of failures) {
       expect(
         catchError(() => {
-          check(code, 'api');
+          check(code, 'cuInit');
         }),
       ).toMatchObject({ code, resultName: name satisfies CUresultName });
     }
@@ -59,9 +59,9 @@ describe('check', () => {
     const driver = new FakeCudaDriver();
     driver.results.cuMemAlloc = CU_RESULT.codeOf('CUDA_ERROR_OUT_OF_MEMORY');
     const error = catchError(() => {
-      check(driver.cuMemAlloc([], 1024), 'cuMemAlloc');
+      check(driver.cuMemAlloc([null], 1024), 'cuMemAlloc');
     });
     expect(error).toMatchObject({ code: 2, api: 'cuMemAlloc' });
-    expect(driver.calls).toEqual([{ method: 'cuMemAlloc', args: [[], 1024] }]);
+    expect(driver.calls).toEqual([{ method: 'cuMemAlloc', args: [[null], 1024] }]);
   });
 });

@@ -15,8 +15,11 @@ import type { CudaDriverApi } from './cuda-driver-api.js';
 export interface DriverDeclaration {
   /** A koffi prototype string; its function name is the exported symbol. */
   readonly signature: string;
-  /** Waits on the GPU; never call it on a JS thread (ADR 0009). */
-  readonly blocking: boolean;
+  /**
+   * May wait for GPU work or run long host work. Call it on a JS thread only when the wait
+   * is known to be bounded; otherwise use a worker (ADR 0009).
+   */
+  readonly mayBlock: boolean;
 }
 
 /** Named types the signatures use, declared with koffi before any function. */
@@ -48,9 +51,9 @@ export const DRIVER_TYPES: DriverTypeDeclarations = Object.freeze({
 });
 
 const call = (signature: string): DriverDeclaration =>
-  Object.freeze({ signature, blocking: false });
-const blockingCall = (signature: string): DriverDeclaration =>
-  Object.freeze({ signature, blocking: true });
+  Object.freeze({ signature, mayBlock: false });
+const mayBlockCall = (signature: string): DriverDeclaration =>
+  Object.freeze({ signature, mayBlock: true });
 
 /**
  * One declaration per {@link CudaDriverApi} method; `satisfies` makes the compiler
@@ -72,12 +75,12 @@ export const DRIVER_DECLARATIONS = Object.freeze({
     'CUresult cuDevicePrimaryCtxRetain(_Out_ CUcontext *pctx, CUdevice dev)',
   ),
   cuDevicePrimaryCtxRelease: call('CUresult cuDevicePrimaryCtxRelease_v2(CUdevice dev)'),
-  cuDevicePrimaryCtxReset: call('CUresult cuDevicePrimaryCtxReset_v2(CUdevice dev)'),
+  cuDevicePrimaryCtxReset: mayBlockCall('CUresult cuDevicePrimaryCtxReset_v2(CUdevice dev)'),
   cuCtxSetCurrent: call('CUresult cuCtxSetCurrent(CUcontext ctx)'),
   cuCtxGetCurrent: call('CUresult cuCtxGetCurrent(_Out_ CUcontext *pctx)'),
 
   cuMemAlloc: call('CUresult cuMemAlloc_v2(_Out_ CUdeviceptr *dptr, size_t bytesize)'),
-  cuMemFree: call('CUresult cuMemFree_v2(CUdeviceptr dptr)'),
+  cuMemFree: mayBlockCall('CUresult cuMemFree_v2(CUdeviceptr dptr)'),
   cuMemAllocAsync: call(
     'CUresult cuMemAllocAsync(_Out_ CUdeviceptr *dptr, size_t bytesize, CUstream hStream)',
   ),
@@ -85,7 +88,7 @@ export const DRIVER_DECLARATIONS = Object.freeze({
   cuMemHostAlloc: call(
     'CUresult cuMemHostAlloc(_Out_ void **pp, size_t bytesize, unsigned int Flags)',
   ),
-  cuMemFreeHost: call('CUresult cuMemFreeHost(void *p)'),
+  cuMemFreeHost: mayBlockCall('CUresult cuMemFreeHost(void *p)'),
 
   cuMemcpyHtoDAsync: call(
     'CUresult cuMemcpyHtoDAsync_v2(CUdeviceptr dstDevice, const void *srcHost, size_t ByteCount, CUstream hStream)',
@@ -97,7 +100,9 @@ export const DRIVER_DECLARATIONS = Object.freeze({
     'CUresult cuMemcpyDtoDAsync_v2(CUdeviceptr dstDevice, CUdeviceptr srcDevice, size_t ByteCount, CUstream hStream)',
   ),
 
-  cuModuleLoadData: call('CUresult cuModuleLoadData(_Out_ CUmodule *module, const void *image)'),
+  cuModuleLoadData: mayBlockCall(
+    'CUresult cuModuleLoadData(_Out_ CUmodule *module, const void *image)',
+  ),
   cuModuleUnload: call('CUresult cuModuleUnload(CUmodule hmod)'),
   cuModuleGetFunction: call(
     'CUresult cuModuleGetFunction(_Out_ CUfunction *hfunc, CUmodule hmod, const char *name)',
@@ -118,8 +123,10 @@ export const DRIVER_DECLARATIONS = Object.freeze({
   cuEventDestroy: call('CUresult cuEventDestroy_v2(CUevent hEvent)'),
   cuEventRecord: call('CUresult cuEventRecord(CUevent hEvent, CUstream hStream)'),
   cuEventQuery: call('CUresult cuEventQuery(CUevent hEvent)'),
-  cuEventSynchronize: blockingCall('CUresult cuEventSynchronize(CUevent hEvent)'),
+  cuEventSynchronize: mayBlockCall('CUresult cuEventSynchronize(CUevent hEvent)'),
 
+  // The 3-argument API from CUDA 10. CUDA 13.2 added cuLaunchHostFunc_v2, a different
+  // 4-argument API; it isn't used here.
   cuLaunchHostFunc: call(
     'CUresult cuLaunchHostFunc(CUstream hStream, CUhostFn *fn, void *userData)',
   ),

@@ -19,11 +19,7 @@ export class NvrtcError extends GpuError {
   public readonly resultName: NvrtcResultName | undefined;
 
   constructor(result: number, api: string, options: { readonly cause?: unknown } = {}) {
-    super(`${api} failed with ${NVRTC_RESULT.describe(result)}`, {
-      code: result,
-      api,
-      ...('cause' in options ? { cause: options.cause } : {}),
-    });
+    super(...NVRTC_RESULT.errorArgs(result, api, options));
     this.resultName = NVRTC_RESULT.byCode(result)?.name;
   }
 }

@@ -25,7 +25,15 @@ const workspaceProjects = PROJECT_ROOTS.filter((dir) => existsSync(dir)).flatMap
     .map((entry) => {
       const root = `${dir}/${entry.name}`;
       const { name } = JSON.parse(readFileSync(`${root}/package.json`, 'utf8')) as { name: string };
-      return { extends: true as const, test: { name, root } };
+      // Type-level tests (`*.test-d.ts`, WBS 10.2) run where the package's test folder has a
+      // tsconfig, so `tsc` sees the same compiler options as typed linting.
+      const typecheck = existsSync(`${root}/test/tsconfig.json`)
+        ? { enabled: true, include: ['test/**/*.test-d.ts'], tsconfig: 'test/tsconfig.json' }
+        : undefined;
+      return {
+        extends: true as const,
+        test: { name, root, ...(typecheck === undefined ? {} : { typecheck }) },
+      };
     }),
 );
 
