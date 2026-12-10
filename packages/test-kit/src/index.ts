@@ -6,3 +6,19 @@
  * fast-check arbitraries (10.3) and CPU references with tolerance helpers (10.4).
  */
 export const PACKAGE_NAME = '@cuda-typescript/test-kit';
+
+export { arbByteSize, arbSafeInteger } from './arbitraries/integers.js';
+export {
+  arbDim3,
+  arbDimension,
+  arbLaunchConfigWithin,
+  arbLaunchLimits,
+  arbNormalizedDim3,
+} from './arbitraries/launch.js';
+export { arbScalarArg, arbScalarType } from './arbitraries/scalars.js';
+export {
+  assertProperty,
+  PROPERTY_ENV,
+  type PropertyParameters,
+  propertyParameters,
+} from './property/property-parameters.js';
