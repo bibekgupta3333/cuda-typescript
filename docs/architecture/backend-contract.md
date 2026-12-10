@@ -26,14 +26,14 @@ abstract class Device extends NativeResource {
 
 abstract class Stream extends NativeResource {
   abstract launch(kernel: Kernel, config: LaunchConfig, ...args: KernelArg[]): void;
-  abstract synchronize(): Promise<void>;
+  abstract synchronize(options?: WaitOptions): Promise<void>;
   abstract record(): GpuEvent;
 }
 
 abstract class Buffer extends NativeResource {
   abstract readonly byteLength: number;
-  abstract write(src: ArrayBufferView, stream?: Stream): Promise<void>;
-  abstract read<T extends ArrayBufferView>(dst: T, stream?: Stream): Promise<T>;
+  abstract write(src: ArrayBufferView, options?: CopyOptions): Promise<void>;
+  abstract read<T extends ArrayBufferView>(dst: T, options?: CopyOptions): Promise<T>;
 }
 
 class Program {
@@ -42,6 +42,13 @@ class Program {
 }
 type KernelSource = { readonly cuda?: string; readonly metal?: string };
 type KernelArg = Buffer | ScalarArg; // ScalarArg = { type: 'i32' | 'u32' | 'f32' | 'f64' | 'u64'; value: number | bigint }
+interface WaitOptions {
+  readonly signal?: AbortSignal; // abort rejects with AbortError (WBS 2.9)
+  readonly timeoutMs?: number; // rejects with TimeoutError
+}
+interface CopyOptions extends WaitOptions {
+  readonly stream?: Stream;
+}
 interface LaunchConfig {
   readonly grid: Dim3;
   readonly block: Dim3;
@@ -54,18 +61,19 @@ Users get objects from factories (`backend.device(0)`, `backend.devices()`,
 
 ## Mapping to each backend
 
-| Contract              | CUDA backend                                                                                                               | Metal backend                                                     |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `Device`              | `CUdevice` + primary context (`cuDevicePrimaryCtxRetain`)                                                                  | `id<MTLDevice>`                                                   |
-| `Stream`              | `CUstream` (non-blocking)                                                                                                  | `id<MTLCommandQueue>` + current `MTLCommandBuffer`                |
-| `Buffer`              | `CUdeviceptr` (`cuMemAlloc`)                                                                                               | `id<MTLBuffer>` (`MTLResourceStorageModeShared`)                  |
-| `Buffer.write/read`   | `cuMemcpyHtoDAsync` / `DtoHAsync` + sync                                                                                   | `memcpy` to/from `contents` after queue completion                |
-| `Program` to `Kernel` | NVRTC to PTX/CUBIN, `cuModuleLoadData`, `cuModuleGetFunction`                                                              | `newLibraryWithSource`, `newComputePipelineState`                 |
-| `launch(grid, block)` | `cuLaunchKernel(grid, block, smem, stream, args)`                                                                          | `dispatchThreadgroups(grid, block)`, `setThreadgroupMemoryLength` |
-| Kernel args           | `void*[]` of pointers to the values                                                                                        | `setBuffer(i)` / `setBytes(i)` in order                           |
-| `synchronize()`       | Proposed: `cuLaunchHostFunc` completion callback ([ADR 0009](../adr/0009-cuda-completion-via-host-callbacks.md), spike S1) | commit + `addCompletedHandler` to a threadsafe function           |
-| `GpuEvent`            | `CUevent`                                                                                                                  | `MTLSharedEvent` + signal value                                   |
-| Errors                | `CUresult` / `nvrtcResult` to `CudaError`                                                                                  | `NSError` / nil returns to `MetalError`                           |
+| Contract              | CUDA backend                                                                                                                                            | Metal backend                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `Device`              | `CUdevice` + primary context (`cuDevicePrimaryCtxRetain`)                                                                                               | `id<MTLDevice>`                                                                 |
+| `Stream`              | `CUstream` (non-blocking)                                                                                                                               | `id<MTLCommandQueue>` + current `MTLCommandBuffer`                              |
+| `Buffer`              | `CUdeviceptr` (`cuMemAlloc`)                                                                                                                            | `id<MTLBuffer>` (`MTLResourceStorageModeShared`)                                |
+| `Buffer.write/read`   | Async copy through pinned staging (`cuMemHostAlloc`), never pageable JS memory ([ADR 0009](../adr/0009-cuda-completion-via-host-callbacks.md), WBS 3.8) | `memcpy` to/from `contents` after queue completion                              |
+| `Program` to `Kernel` | NVRTC to PTX/CUBIN, `cuModuleLoadData`, `cuModuleGetFunction`                                                                                           | `newLibraryWithSource`, `newComputePipelineState`                               |
+| `launch(grid, block)` | `cuLaunchKernel(grid, block, smem, stream, args)`                                                                                                       | `dispatchThreadgroups(grid, block)`, `setThreadgroupMemoryLength`               |
+| Kernel args           | `void*[]` of pointers to the values                                                                                                                     | `setBuffer(i)` / `setBytes(i)` in order                                         |
+| `synchronize()`       | Event + host-function notification with an event-query error path, or a per-device worker (ADR 0009, decided by S1)                                     | commit + `addCompletedHandler` to a threadsafe function                         |
+| `GpuEvent`            | `CUevent`                                                                                                                                               | `MTLSharedEvent` + signal value                                                 |
+| Errors                | `CUresult` / `nvrtcResult` to `CudaError`                                                                                                               | `NSError` / nil returns to `MetalError`                                         |
+| Device failure        | Sticky context error → `DeviceLostError`; `reset()` = `cuDevicePrimaryCtxReset` (WBS 3.9)                                                               | `MTLCommandBufferError` codes mapped (WBS 4.5); lost device → `DeviceLostError` |
 
 ## Capabilities (initial list)
 
@@ -80,6 +88,14 @@ Users get objects from factories (`backend.device(0)`, `backend.devices()`,
 ## Shared tests every backend must pass (WBS 2.6)
 
 One suite, run against each backend that is available on the host:
-allocation, round-trip copies, compile errors surface the compiler log,
-vectorAdd correctness, launch-config validation, dispose idempotence,
-use-after-dispose throws, events and stream ordering.
+
+- allocation and round-trip copies;
+- compile errors surface the compiler log;
+- vectorAdd correctness;
+- launch-config validation;
+- `device(n)` out of range throws `RangeError`;
+- dispose idempotence; use-after-dispose throws `DisposedError`;
+- events and stream ordering;
+- abort and timeout of every wait (WBS 2.9);
+- a device failure rejects every pending wait with `DeviceLostError`, refuses new
+  work, and `dispose()` still doesn't throw (WBS 2.10).
