@@ -95,12 +95,15 @@ export class MetalBackend extends Backend {
     return this.#devices;
   }
 
-  /** The device's name; on failure, releases the handle (nothing owns it yet) and throws. */
+  /**
+   * The device's name. On failure, releases the handle (nothing owns it yet) and throws
+   * the native error; a failed release then is only a warning, so it can't replace it.
+   */
   #deviceName(runtime: MetalRuntime, handle: RetainedHandle): string {
     try {
       return runtime.native.deviceName(handle.value);
     } catch (error) {
-      handle.release();
+      handle.releaseOrWarn();
       throw error;
     }
   }
