@@ -149,14 +149,49 @@ fix into an example test, so it is checked on every run regardless of the seed.
 ## Fault injection
 
 Backends receive their native layer (CUDA bindings, Metal addon) through an
-interface. Tests replace it with the fakes from `packages/test-kit` (WBS 10.5)
-to make any call fail with any native code, then assert:
+interface. Tests replace it with a fake that can make any call fail with any native
+code, then assert:
 
 - the right `GpuError` subclass, code and API name are thrown;
 - nothing half-created is returned and nothing created earlier leaks (rollback);
 - `dispose()` still never throws.
 
-This is how CUDA backend logic is tested on machines without an NVIDIA GPU.
+This is how CUDA backend logic is tested on machines without an NVIDIA GPU. The
+harness is split by what it knows
+([ADR 0010](../adr/0010-fault-injection-harness-placement.md)):
+
+| Piece                             | Where                                    | What it does                                                                                                                               |
+| --------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `FaultPlan<Api>`                  | `@cuda-typescript/test-kit`              | `failCall(api, n, code)`, `failEveryCall(api, code)`; logs every call; `pending()` lists planned faults that never fired                   |
+| `HandleLedger`, `HandleLeakError` | `@cuda-typescript/test-kit`              | Handles a fake handed out, with reference counts; `assertClean()` throws on a leak or a release of a handle that wasn't live               |
+| `faultCases`, `faultPoints`       | `@cuda-typescript/test-kit`              | "Each call × each code" tables; one fault point per call of a recorded run, to fail every step in turn                                     |
+| `FakeCudaDriver` (WBS 10.5b)      | `@cuda-typescript/cuda-bindings/testing` | The full `CudaDriverApi`: `faults` (a `FaultPlan`), `handles` (a `HandleLedger`), init/context/handle checks like a single-threaded driver |
+
+`@cuda-typescript/cuda-bindings/testing` is a workspace-only export (it has only the
+`@cuda-typescript/source` condition), so packages such as `packages/cuda` can use the
+fake in tests without a dependency cycle through the test-kit.
+
+```ts
+import { CU_RESULT, CudaError } from '@cuda-typescript/cuda-bindings';
+import { FakeCudaDriver } from '@cuda-typescript/cuda-bindings/testing';
+import { faultPoints } from '@cuda-typescript/test-kit';
+
+// Record one clean run, then fail each of its calls in turn.
+const recorded = new FakeCudaDriver();
+createThings(recorded).dispose();
+for (const { api, nth } of faultPoints(recorded.faults.calls)) {
+  const driver = new FakeCudaDriver();
+  driver.faults.failCall(api, nth, CU_RESULT.codeOf('CUDA_ERROR_OUT_OF_MEMORY'));
+  expect(() => createThings(driver)).toThrow(CudaError);
+  expect(driver.faults.pending()).toEqual([]); // the planned failure was reached
+  driver.handles.assertClean(); // everything acquired before it was released
+}
+```
+
+An injected failure skips the fake's behavior, so a failed create writes no output
+and creates nothing, and a failed destroy releases nothing (prefer a leak). The NVRTC
+fake (WBS 3.3) can adopt the same `FaultPlan` with its own API names; Metal (10.5a)
+follows the same split.
 
 ## Hardware gating
 

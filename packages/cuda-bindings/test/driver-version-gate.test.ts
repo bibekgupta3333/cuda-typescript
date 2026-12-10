@@ -17,31 +17,20 @@ import {
   symbolOf,
   UnsupportedDriverError,
   type CudaVersion,
-  type CUresult,
   type DriverFeatureName,
   type ModuleImageKind,
-  type Out,
 } from '../src/index.js';
 import { catchError } from './catch-error.js';
-import { FakeCudaDriver } from './fake-cuda-driver.js';
+import { FakeCudaDriver } from './support/index.js';
 
 const v = (major: number, minor: number): CudaVersion => ({ major, minor });
 
-/** A fake driver that reports a chosen `cuDriverGetVersion` value. */
-class VersionedFakeDriver extends FakeCudaDriver {
-  readonly #encoded: number | undefined;
-
-  constructor(encoded: number | undefined) {
-    super();
-    this.#encoded = encoded;
-  }
-
-  public override cuDriverGetVersion(version: Out<number>): CUresult {
-    const result = super.cuDriverGetVersion(version);
-    if (result === 0 && this.#encoded !== undefined) version.splice(0, 1, this.#encoded);
-    return result;
-  }
-}
+/** A fake driver that reports a chosen `cuDriverGetVersion` value (`null` writes nothing). */
+const versionedDriver = (encoded: number | null): FakeCudaDriver => {
+  const driver = new FakeCudaDriver();
+  driver.driverVersion = encoded;
+  return driver;
+};
 
 describe('checkDriverVersion (faked driver versions)', () => {
   it.each([
@@ -98,15 +87,15 @@ describe('checkDriverVersion (faked driver versions)', () => {
 
 describe('readDriverVersion (fault injection through FakeCudaDriver)', () => {
   it('initializes the driver, then reads and checks cuDriverGetVersion', () => {
-    const driver = new VersionedFakeDriver(12080);
+    const driver = versionedDriver(12080);
     expect(readDriverVersion(driver)).toEqual({ major: 12, minor: 8 });
     expect(driver.calls.map(({ method }) => method)).toEqual(['cuInit', 'cuDriverGetVersion']);
     expect(driver.calls[0]?.args).toEqual([0]);
   });
 
   it('throws CudaError and skips the version query when cuInit fails', () => {
-    const driver = new VersionedFakeDriver(12080);
-    driver.results.cuInit = CU_RESULT.codeOf('CUDA_ERROR_NO_DEVICE');
+    const driver = versionedDriver(12080);
+    driver.faults.failEveryCall('cuInit', CU_RESULT.codeOf('CUDA_ERROR_NO_DEVICE'));
     const error = catchError(() => readDriverVersion(driver));
     expect(error).toBeInstanceOf(CudaError);
     expect(error).toMatchObject({ code: 100, api: 'cuInit' });
@@ -114,16 +103,16 @@ describe('readDriverVersion (fault injection through FakeCudaDriver)', () => {
   });
 
   it('throws UnsupportedDriverError for a too-old driver', () => {
-    expect(() => readDriverVersion(new VersionedFakeDriver(11040))).toThrow(UnsupportedDriverError);
+    expect(() => readDriverVersion(versionedDriver(11040))).toThrow(UnsupportedDriverError);
   });
 
   it('treats a driver that writes nothing as no usable driver', () => {
-    expect(() => readDriverVersion(new VersionedFakeDriver(undefined))).toThrow('no usable driver');
+    expect(() => readDriverVersion(versionedDriver(null))).toThrow('no usable driver');
   });
 
   it('throws CudaError, keeping the code, when cuDriverGetVersion fails', () => {
-    const driver = new VersionedFakeDriver(12080);
-    driver.results.cuDriverGetVersion = CU_RESULT.codeOf('CUDA_ERROR_INVALID_VALUE');
+    const driver = versionedDriver(12080);
+    driver.faults.failEveryCall('cuDriverGetVersion', CU_RESULT.codeOf('CUDA_ERROR_INVALID_VALUE'));
     const error = catchError(() => readDriverVersion(driver));
     expect(error).toBeInstanceOf(CudaError);
     expect(error).toMatchObject({ code: 1, api: 'cuDriverGetVersion' });

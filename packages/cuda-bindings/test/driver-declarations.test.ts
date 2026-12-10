@@ -9,15 +9,15 @@ import {
   DRIVER_FLAGS,
   symbolOf,
 } from '../src/index.js';
-import { FakeCudaDriver } from './fake-cuda-driver.js';
+import { FakeCudaDriver } from './support/index.js';
 
 const declarations = Object.entries(DRIVER_DECLARATIONS);
 
-/** Methods of a class instance, from its prototype. */
+/** Methods of a class instance, from its prototype (accessors such as `calls` excluded). */
 const methodsOf = (instance: object): string[] =>
-  Object.getOwnPropertyNames(Object.getPrototypeOf(instance)).filter(
-    (name) => name !== 'constructor',
-  );
+  Object.entries(Object.getOwnPropertyDescriptors(Object.getPrototypeOf(instance)))
+    .filter(([name, { value }]) => name !== 'constructor' && typeof value === 'function')
+    .map(([name]) => name);
 
 const parameterCount = (signature: string): number => {
   const list = /\((.*)\)/.exec(signature)?.[1]?.trim() ?? '';
