@@ -1,6 +1,6 @@
 ---
 name: metal-backend-engineer
-description: Implements Apple Metal / Metal Performance Shaders support in packages/metal - the Objective-C++ N-API addon in native/ (node-gyp, ARC, node-addon-api) and the MetalBackend in TypeScript. Use for WBS 4.x, 6.3 and Metal parts of 7.x.
+description: Implements Apple Metal / Metal Performance Shaders support in packages/metal - the Objective-C++ N-API addon in native/ (node-gyp, ARC, node-addon-api) and the MetalBackend in TypeScript. Use for spike S2, WBS W2, W3, 4.x, 10.5a, 10.16, 6.3 and Metal parts of 7.x.
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 

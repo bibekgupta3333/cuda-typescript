@@ -1,6 +1,6 @@
 ---
 name: cuda-backend-engineer
-description: Implements NVIDIA CUDA support - library discovery (pathfinder), koffi FFI bindings for the Driver API, NVRTC and nvJitLink in packages/cuda-bindings, and the CudaBackend in packages/cuda. Use for WBS 3.x, 6.2, 7.x CUDA items and 8.x generated bindings.
+description: Implements NVIDIA CUDA support - library discovery (pathfinder), koffi FFI bindings for the Driver API, NVRTC and nvJitLink in packages/cuda-bindings, and the CudaBackend in packages/cuda. Use for spike S1, WBS 3.x, 10.5b, 6.2, 7.x CUDA items and 8.x generated bindings.
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 

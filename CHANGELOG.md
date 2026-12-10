@@ -23,12 +23,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- WBS: added de-risking spikes S1/S2 (M0.5) and a Metal walking skeleton (M1a)
-  before the full core API (M1b); fixed task dependencies (1.9 moved to 2.8, 10.5
-  waits for the native interfaces); added pinned host memory (3.8), the `*.native.ts`
-  coverage convention (10.15), new risks and open questions Q6 to Q8.
-- Proposed ADR 0009: CUDA completion through host callbacks instead of koffi
-  worker threads (CUDA contexts are per thread).
+- WBS restructured after a two-judge review:
+  - de-risking spikes S0 to S2 (M0.5) and a Metal walking skeleton (M1a) before
+    the full core API (M1b);
+  - CUDA work split so its fault injection needs no GPU (3.2a/3.2b, 10.5a/10.5b);
+  - pinned staging (3.8) made a prerequisite of async completion (3.5);
+  - new tasks: waits that time out or abort (2.9), the device-failure model (2.10),
+    sticky-error recovery (3.9), context entry for worker threads (3.10), a
+    test-kit scaffold (1.12) and a Metal CI probe (10.16);
+  - owners, a spike exception in the Definition of Done, parallel critical-path
+    tracks, new risks, and open questions Q6 to Q8.
+- Proposed ADR 0009: CUDA async execution, completion and failure model
+  (pinned staging, event-based completion with an error path, sticky-error
+  handling). The ADR index now defines partial supersession and `See also:`
+  pointers.
+- Coverage: `*.native.ts` adapters excluded from the PR gate; `pnpm test:hw:metal`
+  and `pnpm test:hw:cuda` cover only the active backend's adapters.
+- Vitest projects now include `examples/*` packages.
 - README no longer links the WBS; the usage sample uses `backend.device(0)`.
-
 - Project renamed from `cuda-javascript` to `cuda-typescript`; `AGENT.md` renamed to `AGENTS.md`.
