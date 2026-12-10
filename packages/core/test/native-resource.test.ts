@@ -124,6 +124,32 @@ describe('NativeResource', () => {
     expect((warning as GpuResourceWarning).cause).toBe(thrown);
   });
 
+  it('keeps a native GpuError, with its code and api, as the warning cause', () => {
+    const warnings = captureWarnings();
+    const failure = new GpuError('an illegal memory access was encountered', {
+      code: 'CUDA_ERROR_ILLEGAL_ADDRESS',
+      api: 'cuMemFree',
+    });
+    const probe = new Probe('Buffer', { failure });
+    expect(() => {
+      probe.dispose();
+    }).not.toThrow();
+
+    expect(warnings()).toHaveLength(1);
+    const [warning] = warnings();
+    expect(warning).toBeInstanceOf(GpuResourceWarning);
+    expect(warning).toMatchObject({
+      code: 'GPU_RESOURCE_RELEASE_FAILED',
+      resource: 'Buffer',
+      message: 'Buffer release failed: an illegal memory access was encountered',
+    });
+    const { cause } = warning as GpuResourceWarning;
+    expect(cause).toBe(failure);
+    expect(cause).toBeInstanceOf(GpuError);
+    expect((cause as GpuError).code).toBe('CUDA_ERROR_ILLEGAL_ADDRESS');
+    expect((cause as GpuError).api).toBe('cuMemFree');
+  });
+
   it('does not throw from `using` when the release fails', () => {
     const warnings = captureWarnings();
     expect(() => {
@@ -141,10 +167,12 @@ describe('NativeResource', () => {
       const received = new Promise<Error>((resolve) => {
         process.once('warning', resolve);
       });
-      new Probe('Stream', { failure: new Error('busy') }).dispose();
+      const failure = new Error('busy');
+      new Probe('Stream', { failure }).dispose();
       const warning = await received;
       expect(warning).toBeInstanceOf(GpuResourceWarning);
       expect(warning.message).toBe('Stream release failed: busy');
+      expect(warning.cause).toBe(failure);
     },
   );
 });
