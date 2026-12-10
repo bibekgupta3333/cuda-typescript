@@ -5,6 +5,7 @@
     { "path": "packages/cuda-bindings" },
     { "path": "packages/cuda" },
     { "path": "packages/metal" },
-    { "path": "packages/cuda-typescript" }
+    { "path": "packages/cuda-typescript" },
+    { "path": "packages/test-kit" }
   ]
 }
