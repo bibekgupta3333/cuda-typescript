@@ -9,4 +9,5 @@
 export const PACKAGE_NAME = '@cuda-typescript/core';
 
 export * from './errors/index.js';
+export * from './launch/index.js';
 export * from './lifecycle/index.js';
