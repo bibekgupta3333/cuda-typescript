@@ -85,8 +85,9 @@ Differences from cuda-python:
   fails unless the result equals the public `CUresult` / `nvrtcResult` enums in
   `driver.pyx` / `nvrtc.pyx`. WBS 8.1/8.2 replace this with generation from `cuda.h` and
   `nvrtc.h`.
+- `test/__snapshots__/result-tables.test.ts.snap` pins the full code-to-name list in CI. Regenerating with a different source fails that test until the snapshot is reviewed and updated (`pnpm vitest run -u`).
 - cuda-python carries no NVRTC descriptions, so NVRTC entries have an empty `description`.
-- `CudaError` and `NvrtcError` extend core's `GpuError`. `code` is the numeric result,
+- `CudaError` and `NvrtcError` extend core's `GpuError`, built from their table by `ResultCodeTable.errorArgs`. `code` is the numeric result,
   unchanged; `resultName` is the enumerator name (`undefined` for a code newer than the table,
   which the message calls "unrecognized"); `api` is the failing function; `cause` is kept.
   Mapping codes to other error types (`DeviceLostError`, `CompileError`) belongs to the backend.

@@ -17,6 +17,12 @@ describe.each([
     expect(table.entries).toHaveLength(size);
   });
 
+  it('pins the full code -> name list (stand-in for the header check, WBS 8.2)', () => {
+    // A reviewed snapshot: any regeneration that adds, drops, renames or renumbers an
+    // entry fails here until the snapshot is deliberately updated.
+    expect(table.entries.map(({ code, name }) => `${String(code)} ${name}`)).toMatchSnapshot();
+  });
+
   it('has no duplicate codes or names', () => {
     const codes = table.entries.map(({ code }) => code);
     const names = table.entries.map(({ name }) => name);
