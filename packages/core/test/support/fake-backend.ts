@@ -8,11 +8,21 @@ import {
   Kernel,
   type KernelArg,
   type LaunchConfig,
+  type LaunchLimits,
   type NormalizedLaunchConfig,
   type Program,
   Stream,
   normalizeLaunchConfig,
+  packKernelArgs,
 } from '@cuda-typescript/core';
+
+/** Limits of a typical GPU, so launch tests meet realistic bounds. */
+export const FAKE_LIMITS: LaunchLimits = Object.freeze({
+  maxThreadsPerBlock: 1024,
+  maxBlockDim: [1024, 1024, 64] as const,
+  maxGridDim: [2 ** 31 - 1, 65535, 65535] as const,
+  maxSharedMemoryBytes: 48 * 1024,
+});
 
 /** A kernel body run on the CPU: called once per launch with the normalized config. */
 export type CpuKernel = (config: NormalizedLaunchConfig, args: readonly KernelArg[]) => void;
@@ -74,7 +84,9 @@ export class FakeStream extends Stream {
   public launch(kernel: Kernel, config: LaunchConfig, ...args: KernelArg[]): void {
     this.assertNotDisposed();
     if (!(kernel instanceof FakeKernel)) throw new TypeError('not a fake kernel');
-    const normalized = normalizeLaunchConfig(config);
+    // Validate like a real backend: launch limits, then arguments (the fake keeps the originals).
+    const normalized = normalizeLaunchConfig(config, FAKE_LIMITS);
+    packKernelArgs(args);
     this.#pending.push(() => {
       kernel.body(normalized, args);
     });

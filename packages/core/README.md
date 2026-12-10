@@ -2,7 +2,7 @@
 
 Backend contracts and the public, backend-agnostic API. Backends implement these contracts.
 
-Status: in progress. Available now: the error model (`GpuError` and its subclasses, WBS 2.3), the `BackendRegistry` (WBS 2.5) and a **draft** of the contracts that vectorAdd needs (WBS W1). See [the WBS](../../docs/plan/wbs.md) for the plan and [the docs index](../../docs/README.md).
+Status: in progress. Available now: the error model (`GpuError` and its subclasses, WBS 2.3), the `BackendRegistry` (WBS 2.5), a **draft** of the contracts that vectorAdd needs (WBS W1), and the pure launch helpers (WBS 2.4). See [the WBS](../../docs/plan/wbs.md) for the plan and [the docs index](../../docs/README.md).
 
 ## Draft contracts (experimental)
 
@@ -21,6 +21,8 @@ behind the draft are in the [backend contract](../../docs/architecture/backend-c
 | `NativeResource`                                      | Base of every resource: idempotent `dispose()`, `using`, `DisposedError`   |
 | `GpuResourceWarning`                                  | Emitted (not thrown) when a release fails or a resource leaks              |
 | `normalizeDim3`, `normalizeLaunchConfig`              | Pure helpers that validate a launch configuration and fill in defaults     |
+| `LaunchLimits`, `MAX_LAUNCH_DIMENSION`, …             | Device and kernel limits `normalizeLaunchConfig` checks (WBS 2.4)          |
+| `packKernelArgs`, `SCALAR_TYPES`                      | Pure helper that checks kernel arguments and encodes scalars (WBS 2.4)     |
 | `Dim3`, `LaunchConfig`, `KernelArg`, `WaitOptions`, … | Value types                                                                |
 
 Resources come from factories (`backend.device(0)`, `device.allocate(bytes)`),

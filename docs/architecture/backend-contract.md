@@ -147,7 +147,7 @@ backends; 2.1 confirms or revises them with the W2/W3 and S1 lessons.
   can't hold every 64-bit value); the other scalar types take a `number`.
 - **`Dim3` is a count or a tuple of one to three counts.**
   `normalizeLaunchConfig()` checks it and fills in defaults, so both backends
-  map one shape; device limits are checked by WBS 2.4.
+  map one shape.
 - **Methods that return a Promise never throw synchronously**: every error,
   including `DisposedError` and argument errors, is a rejection.
 - **Resource contracts pass their contract name to `NativeResource`**
@@ -193,6 +193,54 @@ and picks one. The umbrella package (WBS 5.1) owns the default instance.
   `available: false` without a string `reason`) counts as unavailable with the
   reason `isAvailable() returned an invalid result: <problem>`.
 
+## Launch helpers (WBS 2.4)
+
+Pure functions in `packages/core/src/launch/` that every backend calls in
+`Stream.launch`, so launch validation and argument encoding are written once and
+behave the same on every backend. Invalid input throws a standard `TypeError` or
+`RangeError` (argument errors are not `GpuError`s), and a disposed buffer argument
+throws `DisposedError`, before anything is enqueued.
+
+- **`normalizeLaunchConfig(config, limits?)`** checks the shape, then the 32-bit
+  bounds every backend shares (`MAX_LAUNCH_DIMENSION` and
+  `MAX_SHARED_MEMORY_BYTES`, both `2^32 - 1` because `cuLaunchKernel` takes
+  `unsigned int`), then the `LaunchLimits` the backend passes. The backend
+  passes the tighter of the device and kernel limits:
+
+  | `LaunchLimits` field   | CUDA                                                                  | Metal                                                        |
+  | ---------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------ |
+  | `maxThreadsPerBlock`   | `MAX_THREADS_PER_BLOCK` and `CU_FUNC_ATTRIBUTE_MAX_THREADS_PER_BLOCK` | pipeline `maxTotalThreadsPerThreadgroup`                     |
+  | `maxBlockDim`          | `MAX_BLOCK_DIM_X/Y/Z`                                                 | device `maxThreadsPerThreadgroup`                            |
+  | `maxGridDim`           | `MAX_GRID_DIM_X/Y/Z`                                                  | `MAX_LAUNCH_DIMENSION` per axis (to confirm on hardware)     |
+  | `maxSharedMemoryBytes` | per-block shared memory minus the kernel's static shared memory       | `maxThreadgroupMemoryLength` minus static threadgroup memory |
+
+  An oversized launch fails with a message that names the limit, for example
+  `block has 2048 threads (64 x 32 x 1), above the limit of 1024 (maxThreadsPerBlock)`,
+  instead of an opaque native error. `Device.info` (WBS 2.1) will expose the device part.
+
+- **`packKernelArgs(args)`** turns the `KernelArg` list into frozen descriptors:
+  `{ kind: 'buffer', index, buffer }` or `{ kind: 'scalar', index, type, bytes }`,
+  where `bytes` is the value encoded little-endian at its exact width (4 bytes for
+  `i32`, `u32`, `f32`; 8 for `f64`, `u64`). CUDA passes a pointer to each `bytes`
+  (or the buffer's device pointer) in `kernelParams`; Metal calls `setBytes` /
+  `setBuffer` at `index`. It rejects:
+
+  | Input                                                       | Error           |
+  | ----------------------------------------------------------- | --------------- |
+  | Not a `Buffer` and not an object with a `type`              | `TypeError`     |
+  | `type` not one of `SCALAR_TYPES` (`i32 u32 f32 f64 u64`)    | `TypeError`     |
+  | `value` of the wrong JavaScript type (`u64` needs `bigint`) | `TypeError`     |
+  | `i32`/`u32`/`u64` value not an integer in range             | `RangeError`    |
+  | `f32` finite value that overflows to infinity               | `RangeError`    |
+  | Disposed buffer                                             | `DisposedError` |
+
+  `f32` values round to the nearest `f32`, like `Float32Array`; `NaN` and
+  infinities pass through.
+
+No backend implements `Stream.launch` yet (W2 for Metal, WBS 3.x for CUDA);
+both call these helpers when they do, and the shared suite (2.6) covers them
+through its launch-validation item below.
+
 ## Capabilities (initial list)
 
 | Capability      | CUDA                   | Metal       |
@@ -210,7 +258,7 @@ One suite, run against each backend that is available on the host:
 - allocation and round-trip copies;
 - compile errors surface the compiler log;
 - vectorAdd correctness;
-- launch-config validation;
+- launch-config and kernel-argument validation, including device limits (WBS 2.4);
 - `device(n)` out of range throws `RangeError`;
 - dispose idempotence; use-after-dispose throws `DisposedError`; a failed
   native release (fault injection) becomes a `GpuResourceWarning` whose `cause`

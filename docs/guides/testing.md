@@ -47,6 +47,65 @@ caught. `pnpm test` runs them with the rest. Vitest type-checks them with each
 package's `test/tsconfig.json` (set in the root `vitest.config.ts`), so a package
 that adds type tests needs that file, which typed linting needs anyway.
 
+## Property-based tests
+
+Pure helpers (launch config, kernel-argument packing, path candidates) are
+tested with [fast-check](https://fast-check.dev/) properties next to example
+tests: the properties check invariants and bounds over generated inputs, and the
+example tests pin each rejected input and its message. Property files are named
+`*.property.test.ts`.
+
+Shared arbitraries live in `@cuda-typescript/test-kit` (WBS 10.3), so every
+package generates the same domain values:
+
+| Arbitrary                                            | Generates                                                           |
+| ---------------------------------------------------- | ------------------------------------------------------------------- |
+| `arbSafeInteger(min, max)`                           | Safe integers in a range, beyond `fc.integer`'s 32-bit limit        |
+| `arbByteSize({ min, max })`                          | Sizes in bytes (default 0 to 1 GiB)                                 |
+| `arbDimension(max)`, `arbDim3(max)`                  | Valid launch dimensions; `Dim3` in every accepted form              |
+| `arbNormalizedDim3(max)`                             | Three-axis extents within per-axis bounds                           |
+| `arbLaunchLimits()`, `arbLaunchConfigWithin(limits)` | Device and kernel limits, and launch configs that fit them          |
+| `arbScalarType()`, `arbScalarArg(type?)`             | Scalar dtypes, and valid scalar kernel arguments of one or any type |
+
+Run properties with `assertProperty` from the test-kit instead of `fc.assert`,
+so that every property can be replayed from the environment:
+
+```ts
+import { arbDim3, assertProperty } from '@cuda-typescript/test-kit';
+import fc from 'fast-check';
+
+assertProperty(fc.property(arbDim3(), (dim) => normalizeDim3(dim).length === 3));
+```
+
+### Reproducing a failure
+
+A failing property throws, and Vitest prints fast-check's report with the seed,
+the replay path and the shrunk counterexample:
+
+```text
+Property failed after 2 tests
+{ seed: -538203562, path: "1:1:0", endOnFailure: true }
+Counterexample: [1000]
+```
+
+Replay exactly that case by passing the seed and path back, and run only that
+test with `-t` (a path belongs to one property; other properties given the same
+path may fail with a bad path):
+
+```sh
+FC_SEED=-538203562 FC_PATH="1:1:0" pnpm vitest run packages/core/test/launch.property.test.ts -t "is idempotent"
+```
+
+| Variable      | Effect                                                             |
+| ------------- | ------------------------------------------------------------------ |
+| `FC_SEED`     | Seed of the random generator (a 32-bit integer)                    |
+| `FC_PATH`     | Replay path to the failing case; needs `FC_SEED`                   |
+| `FC_NUM_RUNS` | Number of generated cases, for example `10000` for a longer search |
+
+The environment wins over parameters given in code. A malformed variable fails
+the test instead of silently running with a random seed. Turn every failure you
+fix into an example test, so it is checked on every run regardless of the seed.
+
 ## Fault injection
 
 Backends receive their native layer (CUDA bindings, Metal addon) through an
