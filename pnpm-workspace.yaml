@@ -1,6 +1,7 @@
 packages:
   - packages/*
   - examples/*
+  - scripts/*
 # koffi 3.5.0 (ADR 0003 probe version) is younger than pnpm's minimumReleaseAge;
 # these exact versions are exempt. Remove the list once they age past it.
 minimumReleaseAgeExclude:
