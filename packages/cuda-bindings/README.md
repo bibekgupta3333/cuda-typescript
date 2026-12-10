@@ -2,7 +2,7 @@
 
 Low-level, close-to-C bindings for the CUDA Driver API and NVRTC, and runtime discovery of the NVIDIA libraries (the equivalent of `cuda.pathfinder` + `cuda.bindings`).
 
-Status: pathfinder (WBS 3.1), result-code tables (WBS 3.4) and the Driver API binding interface (WBS 3.2a) done; hardware verification of the Driver API (WBS 3.2b) is pending. The NVRTC bindings (WBS 3.3) are in progress: the interface, compiler and architecture selection are unit-tested, and nothing has run against a real `libnvrtc` yet. See [the WBS](../../docs/plan/wbs.md) for the plan and [the docs index](../../docs/README.md).
+Status: pathfinder (WBS 3.1), result-code tables (WBS 3.4) and the Driver API binding interface (WBS 3.2a) done; hardware verification of the Driver API (WBS 3.2b) is pending. The NVRTC bindings (WBS 3.3) are in progress: the interface, compiler and architecture selection are unit-tested, and nothing has run against a real `libnvrtc` yet. Version and feature gating (WBS 3.7) is in progress: the pure functions are table-tested with faked driver versions, not yet run against a real driver. See [the WBS](../../docs/plan/wbs.md) for the plan and [the docs index](../../docs/README.md).
 
 ## Pathfinder (WBS 3.1)
 
@@ -197,3 +197,47 @@ callback, table and property tests cover `selectCompileTarget`, and every error 
 is fault-injected. Not yet verified on an NVIDIA host (WBS 3.3): a real compile and log,
 options reaching NVRTC, koffi marshalling `const char **`, the event loop staying responsive
 during a long compile, and concurrent compiles on the libuv pool.
+
+## Version and feature gating (WBS 3.7, in progress)
+
+```ts
+import {
+  readDriverVersion,
+  requireDriverFeature,
+  requireLoadableImage,
+} from '@cuda-typescript/cuda-bindings';
+
+const driver = readDriverVersion(cu); // { major: 12, minor: 8 }; throws UnsupportedDriverError below 12.0
+requireDriverFeature(driver, 'memoryPools'); // cuMemAllocAsync / cuMemFreeAsync need CUDA 11.2
+requireLoadableImage(driver, compiler.version(), target.kind); // before compiling
+```
+
+- `decodeCudaVersion` decodes `cuDriverGetVersion` / `CUDA_VERSION` integers,
+  `major * 1000 + minor * 10` (12080 → 12.8, 13000 → 13.0); `encodeCudaVersion`,
+  `formatCudaVersion`, `compareCudaVersions` and `isCudaVersionAtLeast` go with it. All pure.
+- `MINIMUM_DRIVER_VERSION` is CUDA 12.0. This is project policy, not an ABI limit: we
+  support and test the CUDA 12 and 13 series, as cuda-python does. Newer drivers (14.x and
+  up) are accepted, because the Driver API is backward compatible.
+- `checkDriverVersion(encoded)` / `readDriverVersion(driver)` throw `UnsupportedDriverError`
+  (a `BackendUnavailableError`, `api: 'cuDriverGetVersion'`) when the driver is older,
+  naming the driver's CUDA version, the raw integer and the minimum. A reported 0 is
+  handled defensively as "no usable driver" (the Runtime API documents 0 as "no driver
+  installed"; unverified for the Driver API). `readDriverVersion` calls `cuInit(0)` first,
+  as the Driver API docs require; a failing `cuInit` or `cuDriverGetVersion` throws
+  `CudaError` from `check()`.
+- `DRIVER_FEATURES` lists the version each feature the backend uses needs:
+  `memoryPools` (`cuMemAllocAsync`, `cuMemFreeAsync`) 11.2, `hostFunctions`
+  (`cuLaunchHostFunc`) 10.0, `primaryContextV2` (`cuDevicePrimaryCtxRelease_v2`,
+  `cuDevicePrimaryCtxReset_v2`) 11.0. All are below the 12.0 minimum (a test keeps it that
+  way, since the loader binds every symbol up front). The version is necessary, not
+  sufficient: memory pools also need `CU_DEVICE_ATTRIBUTE_MEMORY_POOLS_SUPPORTED`.
+- CUDA 12.x and 13.x images: `minimumDriverForImage(nvrtc, kind)` and
+  `requireLoadableImage(driver, nvrtc, kind)`.
+
+| Image from NVRTC X.Y | Oldest driver | Why                                                                                         |
+| -------------------- | ------------- | ------------------------------------------------------------------------------------------- |
+| CUBIN                | X.0           | CUDA minor version compatibility within a major (13.x CUBIN needs a 13.x driver)            |
+| PTX                  | X.Y           | The driver JIT must know the PTX ISA; older fails with `CUDA_ERROR_UNSUPPORTED_PTX_VERSION` |
+
+Not yet verified on an NVIDIA host: `readDriverVersion` against real 12.x and 13.x drivers,
+and the image rules above on real driver/NVRTC pairs.

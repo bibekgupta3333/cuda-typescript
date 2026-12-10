@@ -10,6 +10,7 @@ import {
   symbolOf,
   type KoffiLibrary,
 } from '../src/index.js';
+import { catchError } from './catch-error.js';
 import { FAKE_PROGRAM, FakeNvrtc } from './fake-nvrtc.js';
 
 const declarations = Object.entries(NVRTC_DECLARATIONS);
@@ -22,15 +23,6 @@ const methodsOf = (instance: object): string[] =>
 const parameterCount = (signature: string): number => {
   const list = /\((.*)\)/.exec(signature)?.[1]?.trim() ?? '';
   return list === '' || list === 'void' ? 0 : list.split(',').length;
-};
-
-const catchError = (action: () => unknown): unknown => {
-  try {
-    action();
-  } catch (error) {
-    return error;
-  }
-  return undefined;
 };
 
 /** A stand-in for a koffi function: sync calls return 0, async calls report through the callback. */

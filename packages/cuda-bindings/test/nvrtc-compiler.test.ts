@@ -8,6 +8,7 @@ import {
   type NvrtcApi,
   type NvrtcCompileOptions,
 } from '../src/index.js';
+import { rejectionOf } from './catch-error.js';
 import { FAKE_PROGRAM, FakeNvrtc } from './fake-nvrtc.js';
 
 const code = NVRTC_RESULT.codeOf.bind(NVRTC_RESULT);
@@ -23,15 +24,6 @@ const setup = (): { nvrtc: FakeNvrtc; compiler: NvrtcCompiler } => {
 const methods = (nvrtc: FakeNvrtc): string[] => nvrtc.calls.map(({ method }) => method);
 const callsTo = (nvrtc: FakeNvrtc, method: keyof NvrtcApi): (readonly unknown[])[] =>
   nvrtc.calls.filter((call) => call.method === method).map(({ args }) => args);
-
-const rejection = async (promise: Promise<unknown>): Promise<unknown> => {
-  try {
-    await promise;
-  } catch (error) {
-    return error;
-  }
-  throw new Error('expected a rejection');
-};
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -150,7 +142,7 @@ describe('NvrtcCompiler.compile: compile failures carry the log', () => {
       const { nvrtc, compiler } = setup();
       nvrtc.results.nvrtcCompileProgram = code(name);
       nvrtc.log = 'add.cu(1): error: identifier "y" is undefined\n1 error detected';
-      const error = await rejection(compiler.compile(SOURCE, SM_86));
+      const error = await rejectionOf(compiler.compile(SOURCE, SM_86));
       expect(error).toBeInstanceOf(CompileError);
       expect(error).toMatchObject({
         code: code(name),
@@ -169,7 +161,7 @@ describe('NvrtcCompiler.compile: compile failures carry the log', () => {
   it('keeps the compile error when the log is empty', async () => {
     const { nvrtc, compiler } = setup();
     nvrtc.results.nvrtcCompileProgram = code('NVRTC_ERROR_COMPILATION');
-    const error = await rejection(compiler.compile(SOURCE, SM_86));
+    const error = await rejectionOf(compiler.compile(SOURCE, SM_86));
     expect(error).toMatchObject({ code: 6, log: '' });
     expect((error as Error).message).not.toContain('Compiler log');
   });
@@ -178,7 +170,7 @@ describe('NvrtcCompiler.compile: compile failures carry the log', () => {
     const { nvrtc, compiler } = setup();
     nvrtc.results.nvrtcCompileProgram = code('NVRTC_ERROR_COMPILATION');
     nvrtc.results.nvrtcGetProgramLog = code('NVRTC_ERROR_INVALID_PROGRAM');
-    const error = await rejection(compiler.compile(SOURCE, SM_86));
+    const error = await rejectionOf(compiler.compile(SOURCE, SM_86));
     expect(error).toBeInstanceOf(CompileError);
     expect(error).toMatchObject({ code: 6, log: '' });
     expect((error as Error).message).toContain('program log could not be read');
@@ -200,7 +192,7 @@ describe('NvrtcCompiler.compile: other compile failures stay NvrtcError', () => 
     const { nvrtc, compiler } = setup();
     nvrtc.results.nvrtcCompileProgram = code(name);
     nvrtc.log = 'nvrtc: internal detail';
-    const error = await rejection(compiler.compile(SOURCE, SM_86));
+    const error = await rejectionOf(compiler.compile(SOURCE, SM_86));
     expect(error).toBeInstanceOf(NvrtcError);
     expect(error).not.toBeInstanceOf(CompileError);
     expect(error).toMatchObject({
@@ -216,7 +208,7 @@ describe('NvrtcCompiler.compile: other compile failures stay NvrtcError', () => 
   it('leaves log undefined when NVRTC wrote none', async () => {
     const { nvrtc, compiler } = setup();
     nvrtc.results.nvrtcCompileProgram = code('NVRTC_ERROR_OUT_OF_MEMORY');
-    const error = await rejection(compiler.compile(SOURCE, SM_86));
+    const error = await rejectionOf(compiler.compile(SOURCE, SM_86));
     expect(error).toBeInstanceOf(NvrtcError);
     expect(error).toMatchObject({ code: 1, log: undefined });
     expect((error as Error).message).not.toContain('Program log');
@@ -226,7 +218,7 @@ describe('NvrtcCompiler.compile: other compile failures stay NvrtcError', () => 
     const { nvrtc, compiler } = setup();
     nvrtc.results.nvrtcCompileProgram = code('NVRTC_ERROR_OUT_OF_MEMORY');
     nvrtc.results.nvrtcGetProgramLogSize = code('NVRTC_ERROR_INVALID_PROGRAM');
-    expect(await rejection(compiler.compile(SOURCE, SM_86))).toMatchObject({
+    expect(await rejectionOf(compiler.compile(SOURCE, SM_86))).toMatchObject({
       code: 1,
       api: 'nvrtcCompileProgram',
       log: undefined,
@@ -236,7 +228,7 @@ describe('NvrtcCompiler.compile: other compile failures stay NvrtcError', () => 
   it('keeps a compile result newer than the table', async () => {
     const { nvrtc, compiler } = setup();
     nvrtc.results.nvrtcCompileProgram = 77;
-    const error = await rejection(compiler.compile(SOURCE, SM_86));
+    const error = await rejectionOf(compiler.compile(SOURCE, SM_86));
     expect(error).toBeInstanceOf(NvrtcError);
     expect(error).toMatchObject({ code: 77, resultName: undefined });
   });
@@ -245,7 +237,9 @@ describe('NvrtcCompiler.compile: other compile failures stay NvrtcError', () => 
 describe('NvrtcCompiler.compile: architecture errors', () => {
   it('throws CompileError naming the arch when PTX is needed but no off-thread JIT exists', async () => {
     const { nvrtc, compiler } = setup();
-    const error = await rejection(compiler.compile(SOURCE, { ...FUTURE_GPU, offThreadJit: false }));
+    const error = await rejectionOf(
+      compiler.compile(SOURCE, { ...FUTURE_GPU, offThreadJit: false }),
+    );
     expect(error).toBeInstanceOf(CompileError);
     expect((error as Error).message).toContain('sm_150');
     expect((error as Error).message).toContain('compute_121');
@@ -254,7 +248,7 @@ describe('NvrtcCompiler.compile: architecture errors', () => {
 
   it('throws CompileError naming the arch when NVRTC only supports newer archs', async () => {
     const { nvrtc, compiler } = setup();
-    const error = await rejection(
+    const error = await rejectionOf(
       compiler.compile(SOURCE, { capability: { major: 6, minor: 1 }, offThreadJit: true }),
     );
     expect(error).toBeInstanceOf(CompileError);
@@ -293,7 +287,7 @@ describe('NvrtcCompiler: every other NVRTC failure is an NvrtcError (fault injec
   ] as const)('%s failing with %s', async (method, name, destroys) => {
     const { nvrtc, compiler } = setup();
     nvrtc.results[method] = code(name);
-    const error = await rejection(compiler.compile(SOURCE, SM_86));
+    const error = await rejectionOf(compiler.compile(SOURCE, SM_86));
     expect(error).toBeInstanceOf(NvrtcError);
     expect(error).toMatchObject({ code: code(name), resultName: name, api: method });
     expect(methods(nvrtc).includes('nvrtcDestroyProgram')).toBe(destroys);
@@ -305,7 +299,7 @@ describe('NvrtcCompiler: every other NVRTC failure is an NvrtcError (fault injec
   ] as const)('%s failing with %s on the PTX path', async (method, name) => {
     const { nvrtc, compiler } = setup();
     nvrtc.results[method] = code(name);
-    expect(await rejection(compiler.compile(SOURCE, FUTURE_GPU))).toMatchObject({
+    expect(await rejectionOf(compiler.compile(SOURCE, FUTURE_GPU))).toMatchObject({
       code: code(name),
       api: method,
     });
@@ -331,7 +325,7 @@ describe('NvrtcCompiler: every other NVRTC failure is an NvrtcError (fault injec
     const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
     nvrtc.results.nvrtcCompileProgram = code('NVRTC_ERROR_COMPILATION');
     nvrtc.results.nvrtcDestroyProgram = code('NVRTC_ERROR_INVALID_PROGRAM');
-    expect(await rejection(compiler.compile(SOURCE, SM_86))).toBeInstanceOf(CompileError);
+    expect(await rejectionOf(compiler.compile(SOURCE, SM_86))).toBeInstanceOf(CompileError);
     expect(warn).toHaveBeenCalledOnce();
   });
 
@@ -339,7 +333,7 @@ describe('NvrtcCompiler: every other NVRTC failure is an NvrtcError (fault injec
     const { nvrtc, compiler } = setup();
     const failure = new Error('koffi could not marshal the options');
     nvrtc.compileGate = () => Promise.reject(failure);
-    expect(await rejection(compiler.compile(SOURCE, SM_86))).toBe(failure);
+    expect(await rejectionOf(compiler.compile(SOURCE, SM_86))).toBe(failure);
     expect(methods(nvrtc).at(-1)).toBe('nvrtcDestroyProgram');
   });
 
