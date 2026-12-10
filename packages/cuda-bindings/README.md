@@ -2,7 +2,7 @@
 
 Low-level, close-to-C bindings for the CUDA Driver API and NVRTC, and runtime discovery of the NVIDIA libraries (the equivalent of `cuda.pathfinder` + `cuda.bindings`).
 
-Status: pathfinder done (WBS 3.1). See [the WBS](../../docs/plan/wbs.md) for the plan and [the docs index](../../docs/README.md).
+Status: pathfinder (WBS 3.1) and result-code tables (WBS 3.4) done. See [the WBS](../../docs/plan/wbs.md) for the plan and [the docs index](../../docs/README.md).
 
 ## Pathfinder (WBS 3.1)
 
@@ -60,3 +60,21 @@ Differences from cuda-python: no "already loaded" check and no CTK-root canary s
 error shows where we looked even when the OS loader's own search is opaque. `dlopen` reads
 `LD_LIBRARY_PATH` once at process start, so setting `process.env.LD_LIBRARY_PATH` later
 only affects the explicit `LD_LIBRARY_PATH` candidates.
+
+## Result codes and errors (WBS 3.4)
+
+- `CU_RESULT` and `NVRTC_RESULT` are frozen `ResultCodeTable`s: `byCode(code)`,
+  `codeOf(name)`, `describe(code)`. They are the single source for code-to-name lookups.
+- The lists live in `src/errors/*.generated.ts`. Don't edit them; regenerate with
+  `node scripts/generate-cuda-result-tables.ts <cuda-python clone>` and `pnpm format`.
+  The source is NVIDIA cuda-python commit `c38bf5e` (CUDA 13.5):
+  `cuda_bindings_13/cuda/bindings/_v2/driver.pyx` and `_v2/nvrtc.pyx` (the error factories
+  give the numeric codes, the `Result` enums give names and descriptions). The generator
+  fails unless the result equals the public `CUresult` / `nvrtcResult` enums in
+  `driver.pyx` / `nvrtc.pyx`. WBS 8.1/8.2 replace this with generation from `cuda.h` and
+  `nvrtc.h`.
+- cuda-python carries no NVRTC descriptions, so NVRTC entries have an empty `description`.
+- `CudaError` and `NvrtcError` extend core's `GpuError`. `code` is the numeric result,
+  unchanged; `resultName` is the enumerator name (`undefined` for a code newer than the table,
+  which the message calls "unrecognized"); `api` is the failing function; `cause` is kept.
+  Mapping codes to other error types (`DeviceLostError`, `CompileError`) belongs to the backend.
