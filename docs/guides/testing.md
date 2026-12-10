@@ -38,6 +38,15 @@ Keep logic out of `*.native.ts`. Everything else talks to the adapters through a
 injected interface, so fakes can test it in every PR. See the
 [WBS hardware adapter convention](../plan/wbs.md#coverage-targets).
 
+## Type-level tests
+
+Files named `*.test-d.ts` (WBS 10.2) are type-checked by Vitest, never run. They
+use `expectTypeOf` for valid usage and `// @ts-expect-error` for invalid usage;
+an unused `@ts-expect-error` fails the test, so a type that becomes too loose is
+caught. `pnpm test` runs them with the rest. Vitest type-checks them with each
+package's `test/tsconfig.json` (set in the root `vitest.config.ts`), so a package
+that adds type tests needs that file, which typed linting needs anyway.
+
 ## Fault injection
 
 Backends receive their native layer (CUDA bindings, Metal addon) through an
