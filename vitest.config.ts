@@ -78,6 +78,8 @@ export default defineConfig(({ mode }) => {
     test: {
       projects: workspaceProjects,
       passWithNoTests: true,
+      // Type-level tests (WBS 10.2): `*.test-d.ts` files are type-checked, never run.
+      typecheck: { enabled: true, tsconfig: './test/tsconfig.json' },
       coverage: {
         provider: 'v8',
         include: ['packages/*/src/**/*.ts', 'scripts/*/src/**/*.ts'],
