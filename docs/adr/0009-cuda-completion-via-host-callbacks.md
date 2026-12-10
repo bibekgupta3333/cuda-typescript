@@ -158,10 +158,13 @@ Sources:
 - **The threadsafe-function callback only queues records; waits settle in a
   `setImmediate` drain.** Settling inside the callback let Node's dispatch loop
   (up to 1,000 calls per wake-up) chain completions and new submissions, which
-  stalled timers about 11 ms. The drain kept them under 2 ms at the same throughput.
-- The threadsafe function is ref'd only while at least one **unsettled wait**
-  exists. In-flight work that nobody waits on, including work whose wait was
-  aborted or timed out, does not keep the process alive. Exit with work in flight is safe.
+  stalled timers about 11 ms. The drain kept the maximum at 1.5 to 2.9 ms. Throughput
+  was the same at 16 to 64 command buffers in flight and about 31% lower at 4.
+- **Recommended, not yet verified (WBS 4.5):** the threadsafe function is ref'd
+  only while at least one unsettled wait exists. In-flight work that nobody waits on, including work whose wait was
+  aborted or timed out, would then not keep the process alive. S2 refs while work
+  is in flight and only approximated this policy. What S2 did verify is that exit
+  with work in flight is safe.
 - The JS side applies back-pressure so `commandBuffer` never blocks. It holds a
   slot per command buffer, up to the queue's explicit `maxCommandBufferCount`,
   and returns the slot when the completion record reaches JS. A launch that has

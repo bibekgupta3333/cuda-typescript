@@ -97,8 +97,9 @@ The native side timed every `commandBuffer` / `commandBufferWithDescriptor:` cal
   - with back-pressure, every call took at most 0.02 ms.
 
   This confirms the MEMORY gotcha: the JS-side slot count is enough, and
-  releasing a slot when the completion reaches JS is conservative, because Metal frees
-  its slot before our handler runs.
+  releasing a slot when the completion reaches JS is conservative. We infer, but
+  did not observe directly, that Metal frees its slot no later than our handler
+  runs, because no back-pressured call ever waited.
 
 ### Q3. Completion to Promise mechanism and event-loop impact
 
@@ -113,9 +114,13 @@ The native side timed every `commandBuffer` / `commandBufferWithDescriptor:` cal
   flight, at the edge of the 10 ms budget (WBS 10.8).
   - Coalescing completions natively (one TSFN call per batch, `S2_BATCH`)
     did **not** fix it: drift max 3.8 to 8.7 ms.
-  - Settling in a `setImmediate` drain did: the TSFN callback only queues the
-    completion records. Drift max stayed at or under 1.9 ms at 10k (2.9 ms at 100k), and
-    throughput was the same.
+  - Settling in a `setImmediate` drain fixed it: the TSFN callback only queues the
+    completion records.
+    - Drift max was 1.5 to 1.9 ms over 10k runs and 2.9 ms over 100k, all well
+      under the 10 ms budget but not always under 2 ms.
+    - Throughput was the same or better at 16 and 64 in flight. At 4 in flight
+      the drain was about 31% slower (37.6k vs 54.9k cb/s), because each
+      completion waits for the check phase; at 1 in flight it was the same.
 - **Ref/unref:** the TSFN is created unref'd and ref'd on the transition from
   zero to one outstanding, unref'd on the reverse. The process does not linger
   after the last wait settles (`refdAfter: false` in every run).
@@ -125,27 +130,33 @@ The native side timed every `commandBuffer` / `commandBufferWithDescriptor:` cal
 Every case below ran with `MTLCommandBufferErrorOptionEncoderExecutionStatus`
 (and one without) and checked `status`, `error` and the encoder infos:
 
-| Induced fault                                                                    | Command buffer        | Effect                                                  |
-| -------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------- |
-| Stores 16, 4,096, 4M and 256M floats past a 64-byte buffer                       | `completed`, no error | none visible                                            |
-| Store through a raw address at buffer + 64 GiB, at `0x1000`, at `0xdead00000000` | `completed`, no error | store dropped (control store to the real buffer landed) |
-| Load from `0xdead00000000`                                                       | `completed`, no error | load returns 0                                          |
-| Input buffer purged (`MTLPurgeableStateEmpty`) before the dispatch               | `completed`, no error | input reads as 0                                        |
-| All of the above with `MTL_SHADER_VALIDATION=1`                                  | `completed`, no error | same                                                    |
+| Induced fault                                                                    | Command buffer        | Effect                                                                                |
+| -------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------- |
+| Stores 16, 4,096, 4M and 256M floats past a 64-byte buffer                       | `completed`, no error | none visible                                                                          |
+| Store through a raw address at buffer + 64 GiB, at `0x1000`, at `0xdead00000000` | `completed`, no error | store not visible anywhere checked: dropped (control store to the real buffer landed) |
+| Load from `0xdead00000000`                                                       | `completed`, no error | load returns 0                                                                        |
+| Input buffer purged (`MTLPurgeableStateEmpty`) before the dispatch               | `completed`, no error | input reads as 0                                                                      |
+| All of the above with `MTL_SHADER_VALIDATION=1`                                  | `completed`, no error | same                                                                                  |
 
 After each fault, a 1M-float vectorAdd on the same device and queue gave
 correct results, so the device stayed usable.
 
-**Finding:** on this M4 Pro with macOS 26.4, out-of-bounds and wild GPU
-accesses in compute kernels are silently dropped (stores) or read as zero
-(loads). Metal reports no `pageFault` and no error. No `MTLCommandBufferError`
-code could be induced from user code in the spike. So the error-to-rejection
-mapping (WBS 4.5) can only be tested through fault injection (WBS 10.5a), which
-feeds synthetic completion records (status 5, domain `MTLCommandBufferErrorDomain`,
-each code) into the same JS path. The JS mapping and the native copy of
-`error.domain`, `error.code`, `localizedDescription` and
-`MTLCommandBufferEncoderInfoErrorKey` are in place and were exercised on the
-success path only.
+**Finding:** on this M4 Pro with macOS 26.4, Metal reports no `pageFault` and no
+error for out-of-bounds or wild GPU accesses in compute kernels.
+
+- Stores through wild addresses far from any allocation were dropped (a control
+  store to a real buffer landed), and loads from them read as zero.
+- Stores just past a buffer had no visible effect on the device, but the spike
+  did not check neighbouring memory. **Writes past a buffer may silently corrupt
+  other allocations**, and nothing reports it. Bounds remain the kernel author's
+  responsibility. No `MTLCommandBufferError`
+  code could be induced from user code in the spike. So the error-to-rejection
+  mapping (WBS 4.5) can only be tested through fault injection (WBS 10.5a), which
+  feeds synthetic completion records (status 5, domain `MTLCommandBufferErrorDomain`,
+  each code) into the same JS path. The JS mapping and the native copy of
+  `error.domain`, `error.code`, `localizedDescription` and
+  `MTLCommandBufferEncoderInfoErrorKey` are in place and were exercised on the
+  success path only.
 
 ### Q5. System timeout
 
@@ -303,9 +314,12 @@ the addon's own docs and the Metal role:
 - Handler before `commit`; it copies a plain record and posts it with
   `NonBlockingCall` through the guarded path (mutex + finalizer-cleared flag).
 - The TSFN callback only queues records. Waits settle in a `setImmediate`
-  drain, which keeps drift under 2 ms where settling in place reached about 11 ms.
+  drain, which kept max drift at 1.5 to 2.9 ms where settling in place reached about 11 ms.
+  It costs throughput when few command buffers are in flight (about 31% at 4).
 - Ref the TSFN while at least one **unsettled wait** exists, not while work is
-  in flight. A timed-out or aborted wait then stops holding the process open, and work
+  in flight. This is recommended, not verified: the spike refs while work is in
+  flight and only approximated this policy by unref'ing after a timeout (Q8).
+  WBS 4.5 implements and tests it. A timed-out or aborted wait then stops holding the process open, and work
   nobody waits on doesn't keep the process alive. Exit with work in flight was
   safe in every test.
 - Map errors from `status == MTLCommandBufferStatusError` plus `error.code`. The
