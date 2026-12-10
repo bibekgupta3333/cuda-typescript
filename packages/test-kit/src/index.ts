@@ -49,3 +49,11 @@ export { vectorAdd } from './reference/vector-add.js';
 export { matmul, type MatmulShape } from './reference/matmul.js';
 export { SeededRandom } from './data/seeded-random.js';
 export { randomFloats, type RandomFloatsOptions, specialFloats } from './data/generators.js';
+// WBS 2.7: the fake in-memory backend and the CPU references of its kernels.
+export { affineU32, SPIN_LCG, spinU32 } from './reference/affine-u32.js';
+export { affineWithout, SUITE_PROGRAMS } from './suite/suite-programs.js';
+export { FakeBackend, type FakeBackendOptions } from './fake/fake-backend.js';
+export { FakeGpuError } from './fake/fake-gpu-error.js';
+export { FakeNativeError } from './fake/fake-native-error.js';
+export { FAKE_LAUNCH_LIMITS } from './fake/fake-launch-limits.js';
+export { BUILTIN_KERNELS, type BuiltinKernel } from './fake/builtin-kernels.js';
