@@ -26,6 +26,7 @@ Lasting project knowledge: decisions, constraints, and gotchas that aren't obvio
   - Async copies to and from pageable memory (any JS `ArrayBuffer`) can block the host; use pinned staging.
   - Contexts are current per thread; stream-ordered calls on explicit streams take the stream's context.
 - Metal (2026-12-09, WBS 10.16): GitHub-hosted macOS runners are not GPU-less. They expose an `Apple Paravirtual device` that runs compute, so `hasMetal()` is true in CI and Metal-gated tests run there; it lacks `apple6`+/`metal3`, so gate feature tests on `supportsFamily`. It is not real hardware for the Definition of Done ([note](docs/research/github-macos-metal.md)).
+  - 2026-12-09: cuda-python's Cython bindings take enum values from the C headers, so the numeric `CUresult`/`nvrtcResult` codes appear only in the `_v2` error factories (`status == 700 -> IllegalAddressError`). `scripts/generate-cuda-result-tables.ts` joins them to the enum names through the class names (four exceptions are listed in the script).
   - 2026-12-09: `dlopen` reads `LD_LIBRARY_PATH` once at process start, so changing `process.env` later doesn't reach the OS loader. The pathfinder lists `LD_LIBRARY_PATH` entries as explicit absolute candidates for that reason.
 - Metal: `makeCommandBuffer` blocks the calling thread when the queue's command buffers (default 64) are all in flight; apply back-pressure on the JS side.
 - Metal addon (spike S2, 2026-12-10; details in docs/research/spike-metal-completion.md):
