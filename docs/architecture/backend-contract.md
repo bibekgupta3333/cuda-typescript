@@ -98,6 +98,38 @@ Users get objects from factories (`backend.device(0)`, `backend.devices()`,
 | Device failure        | Sticky context error → `DeviceLostError`; `reset()` = `cuDevicePrimaryCtxReset` (WBS 3.9)                                                               | `MTLCommandBufferError` codes mapped (WBS 4.5); lost device → `DeviceLostError`                                                                                                                                          |
 | `dispose()`           | Deferred release: last-use event per stream; `cuStreamWaitEvent` on each, then `cuMemFreeAsync` (or `cuMemFree` after all complete) (WBS 3.11)          | Command buffers created with `commandBuffer` (retained references; not unretained or Metal 4 buffers) retain encoded resources until completion; handles released after the last command buffer that used them completes |
 
+## Resource lifecycle (`NativeResource`, WBS 2.2)
+
+Every resource contract extends `NativeResource`. Backends implement
+`releaseNative()` only and call `assertNotDisposed()` first in every public
+method; they never repeat dispose logic.
+
+- `dispose()` and `[Symbol.dispose]()` are idempotent and never throw, so
+  `using` releases the resource. `releaseNative()` runs at most once.
+- After `dispose()`, every public method throws (or, if it returns a Promise,
+  rejects with) `DisposedError`, whose `resource` names the contract.
+- A failed release is emitted with `process.emitWarning` as a
+  `GpuResourceWarning` with code `GPU_RESOURCE_RELEASE_FAILED`. The native
+  error is its `cause`, unchanged. The release is not retried: a leak is
+  preferred to a double free.
+- A resource that is garbage-collected without `dispose()` is reported by a
+  shared `FinalizationRegistry` as a `GpuResourceWarning` with code
+  `GPU_RESOURCE_LEAKED`. The finalizer **only warns; it never frees native
+  memory**: GPU work may still be using the handle, and a leak is preferred to
+  a use-after-free. Backends must not register their own finalizers that free
+  handles, and the registry's held value is only the contract name, never the
+  resource or its handle. Watching starts in the `NativeResource` constructor,
+  so a backend validates arguments and creates the native handle before it
+  constructs the resource; a constructor that throws after `super()` produces a
+  spurious leak warning.
+- Disposed handles are not typed `never` (WBS 10.2): an
+  `asserts this is never` signature on `dispose()` would reject valid code
+  (TS2775 on inferred locals, a second `dispose()`, a `disposed` check) and
+  still miss aliases. `DisposedError` is the guard.
+- Deferred release (WBS 2.11, ADR 0009) will change what `releaseNative()`
+  does, queueing the native release behind the resource's last-use events;
+  `dispose()` stays synchronous and the rules above are unchanged.
+
 ## Draft decisions (WBS W1)
 
 Where the draft in `packages/core` refines the sketch. Each applies to both
@@ -141,7 +173,9 @@ One suite, run against each backend that is available on the host:
 - vectorAdd correctness;
 - launch-config validation;
 - `device(n)` out of range throws `RangeError`;
-- dispose idempotence; use-after-dispose throws `DisposedError`;
+- dispose idempotence; use-after-dispose throws `DisposedError`; a failed
+  native release (fault injection) becomes a `GpuResourceWarning` whose `cause`
+  keeps the native error code;
 - events and stream ordering;
 - abort and timeout of every wait (WBS 2.9);
 - a device failure rejects every pending wait with `DeviceLostError`, refuses new

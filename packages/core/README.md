@@ -19,6 +19,7 @@ behind the draft are in the [backend contract](../../docs/architecture/backend-c
 | `Kernel`                                              | A compiled entry point                                                     |
 | `Program`                                             | Kernel source per dialect plus its `entryPoint`; an immutable value object |
 | `NativeResource`                                      | Base of every resource: idempotent `dispose()`, `using`, `DisposedError`   |
+| `GpuResourceWarning`                                  | Emitted (not thrown) when a release fails or a resource leaks              |
 | `normalizeDim3`, `normalizeLaunchConfig`              | Pure helpers that validate a launch configuration and fill in defaults     |
 | `Dim3`, `LaunchConfig`, `KernelArg`, `WaitOptions`, … | Value types                                                                |
 
@@ -33,6 +34,24 @@ using kernel = await device.compile(new Program({ metal: source }, { entryPoint:
 await a.write(input);
 stream.launch(kernel, { grid: Math.ceil(n / 256), block: 256 }, a, { type: 'u32', value: n });
 await stream.synchronize();
+```
+
+## Resource lifecycle
+
+Release every resource with `using` or `dispose()`. `dispose()` is idempotent and
+never throws; using a disposed resource throws `DisposedError`. Problems that must
+not throw are emitted with `process.emitWarning` as a `GpuResourceWarning`:
+
+- `GPU_RESOURCE_RELEASE_FAILED`: the native release failed; the native error is
+  the warning's `cause`.
+- `GPU_RESOURCE_LEAKED`: a resource was garbage-collected without `dispose()`.
+  Its native handle is leaked, never freed by the garbage collector, because GPU
+  work may still be using it.
+
+```ts
+process.on('warning', (warning) => {
+  if (warning instanceof GpuResourceWarning) log(warning.code, warning.resource);
+});
 ```
 
 ## Errors
