@@ -12,6 +12,18 @@
       "@cuda-typescript/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "@cuda-typescript/source": "./test/support/index.ts"
+    }
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "@cuda-typescript/source": "./src/index.ts",
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
     }
   },
   "files": [
@@ -24,5 +36,8 @@
   "dependencies": {
     "@cuda-typescript/core": "workspace:*",
     "koffi": "3.5.0"
+  },
+  "devDependencies": {
+    "@cuda-typescript/test-kit": "workspace:*"
   }
 }

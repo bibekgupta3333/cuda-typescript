@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { check, CU_RESULT, CudaError, type CUresultName } from '../src/index.js';
-import { FakeCudaDriver } from './fake-cuda-driver.js';
 import { catchError } from './catch-error.js';
+import { FakeCudaDriver } from './support/index.js';
 
 describe('check', () => {
   it('returns on CUDA_SUCCESS', () => {
@@ -49,7 +49,7 @@ describe('check', () => {
 
   it('turns a faked driver failure into a CudaError (fault injection)', () => {
     const driver = new FakeCudaDriver();
-    driver.results.cuMemAlloc = CU_RESULT.codeOf('CUDA_ERROR_OUT_OF_MEMORY');
+    driver.faults.failEveryCall('cuMemAlloc', CU_RESULT.codeOf('CUDA_ERROR_OUT_OF_MEMORY'));
     const error = catchError(() => {
       check(driver.cuMemAlloc([null], 1024), 'cuMemAlloc');
     });
