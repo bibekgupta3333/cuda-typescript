@@ -80,11 +80,11 @@ describe('DRIVER_DECLARATIONS', () => {
 
 describe('symbolOf', () => {
   it('reads the function name from a signature', () => {
-    expect(symbolOf({ signature: 'void *  foo_v2 (int x)', mayBlock: false })).toBe('foo_v2');
+    expect(symbolOf({ signature: 'void *  foo_v2 (int x)' })).toBe('foo_v2');
   });
 
   it('rejects a malformed signature', () => {
-    expect(() => symbolOf({ signature: 'not a prototype', mayBlock: false })).toThrow(SyntaxError);
+    expect(() => symbolOf({ signature: 'not a prototype' })).toThrow(SyntaxError);
   });
 });
 
