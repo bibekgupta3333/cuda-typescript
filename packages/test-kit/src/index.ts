@@ -6,3 +6,17 @@
  * fast-check arbitraries (10.3) and CPU references with tolerance helpers (10.4).
  */
 export const PACKAGE_NAME = '@cuda-typescript/test-kit';
+
+// WBS 10.4: numerics, CPU references and deterministic data.
+export {
+  allocateFloats,
+  dtypeOf,
+  elementAt,
+  FLOAT_DTYPES,
+  type FloatArray,
+  type FloatArrayOf,
+  type FloatDType,
+  type FloatDTypeInfo,
+} from './numeric/float-dtype.js';
+export { SeededRandom } from './data/seeded-random.js';
+export { randomFloats, type RandomFloatsOptions, specialFloats } from './data/generators.js';
